@@ -560,11 +560,10 @@ function Install-GlobalLauncher {
         New-Item -ItemType Directory -Path $shimDir -Force | Out-Null
     }
     $cmdPath = Join-Path $shimDir "fanfilm-tui.cmd"
-    $tuiExe = Join-Path $VenvScripts "fanfilm-tui.exe"
     $venvPython = Join-Path $VenvScripts "python.exe"
     $entryScript = Join-Path $AppDir "fanfilm_tui.py"
-    $launchLine = if (Test-Path -LiteralPath $tuiExe -PathType Leaf) {
-        "`"$tuiExe`" %*"
+    $launchLine = if (Test-Path -LiteralPath (Join-Path $AppDir "pyproject.toml") -PathType Leaf) {
+        "`"$venvPython`" -m fanfilm_tui %*"
     } else {
         "`"$venvPython`" `"$entryScript`" %*"
     }

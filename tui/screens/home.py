@@ -2,7 +2,7 @@ import sys
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Input, DataTable, OptionList
+from textual.widgets import Button, Input, Label, DataTable, OptionList
 from textual.widgets.option_list import Option
 from textual.binding import Binding
 
@@ -270,6 +270,28 @@ class HomeScreen(BaseScreen):
         background: $surface;
         color: $text-muted;
     }
+    #update-banner {
+        display: none;
+        height: 3;
+        width: 100%;
+        background: $panel;
+        border: solid $success;
+        padding: 0 1;
+        margin-bottom: 1;
+        align: left middle;
+    }
+    #update-label {
+        width: 1fr;
+        height: 1;
+        content-align: left middle;
+    }
+    #update-install-btn, #update-close-btn {
+        height: 1;
+        min-width: 8;
+        border: none;
+        margin-left: 1;
+        padding: 0 1;
+    }
     """
 
     def __init__(self, start_search=False, start_menu_id: str = "menu-trending"):
@@ -291,6 +313,10 @@ class HomeScreen(BaseScreen):
         self.romanized_refs = set()
 
     def compose_left(self) -> ComposeResult:
+        with Horizontal(id="update-banner"):
+            yield Label("", id="update-label")
+            yield Button("Install Update", variant="success", id="update-install-btn")
+            yield Button("Close", variant="default", id="update-close-btn")
         with Horizontal():
             with Vertical(id="home-sidebar"):
                 yield OptionList(id="sidebar-list")
@@ -346,6 +372,9 @@ class HomeScreen(BaseScreen):
             else:
                 option_list.focus()
 
+        if getattr(self.app, "available_update", None) and not getattr(self.app, "update_dismissed", False):
+            self.show_update_notification(self.app.available_update)
+
     def on_screen_resume(self) -> None:
         super().on_screen_resume()
         try:
@@ -358,9 +387,76 @@ class HomeScreen(BaseScreen):
                     self.query_one("#results-table").focus()
             else:
                 sidebar.display = True
+            if getattr(self.app, "available_update", None) and not getattr(self.app, "update_dismissed", False):
+                self.show_update_notification(self.app.available_update)
             self.call_after_refresh(self.recalculate_column_widths)
         except Exception:
             pass
+
+    def show_update_notification(self, info) -> None:
+        try:
+            banner = self.query_one("#update-banner")
+            label = self.query_one("#update-label", Label)
+            install_btn = self.query_one("#update-install-btn", Button)
+            if getattr(self.app, "update_installed", False):
+                label.update("Update installed! Please restart fanfilm-tui.")
+                install_btn.display = False
+            else:
+                label.update(f"New update available: {info.label}")
+                install_btn.display = True
+                install_btn.disabled = False
+                install_btn.label = "Install Update"
+            banner.display = True
+        except Exception:
+            pass
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "update-close-btn":
+            self.app.update_dismissed = True
+            self.query_one("#update-banner").display = False
+            try:
+                menu_type = settings.getString("tui.menu_type") or "sidebar"
+                if menu_type == "command_palette":
+                    self.query_one("#results-table").focus()
+                else:
+                    self.query_one("#sidebar-list").focus()
+            except Exception:
+                pass
+        elif event.button.id == "update-install-btn":
+            install_btn = self.query_one("#update-install-btn", Button)
+            close_btn = self.query_one("#update-close-btn", Button)
+            label = self.query_one("#update-label", Label)
+            install_btn.disabled = True
+            install_btn.label = "Installing..."
+            close_btn.disabled = True
+            label.update("Installing update, please wait...")
+            self.run_install_update()
+
+    @work(thread=True)
+    def run_install_update(self) -> None:
+        from tui.updater import install_update
+        ok, msg = install_update(getattr(self.app, "available_update", None))
+
+        def _finish():
+            try:
+                install_btn = self.query_one("#update-install-btn", Button)
+                close_btn = self.query_one("#update-close-btn", Button)
+                label = self.query_one("#update-label", Label)
+                close_btn.disabled = False
+                if ok:
+                    self.app.update_installed = True
+                    install_btn.display = False
+                    label.update(msg)
+                    self.notify(msg, severity="information")
+                else:
+                    install_btn.disabled = False
+                    install_btn.label = "Retry"
+                    label.update(f"Update failed: {msg}")
+                    self.notify(f"Update failed: {msg}", severity="error")
+            except Exception:
+                pass
+
+        self.app.call_from_thread(_finish)
 
     def update_sidebar(self) -> None:
         try:

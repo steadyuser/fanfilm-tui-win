@@ -1,4 +1,5 @@
 import os
+from textual import work
 from textual.app import App
 from textual.command import Provider, Hit, DiscoveryHit, CommandPalette
 
@@ -286,6 +287,9 @@ class FanFilmApp(App):
 
     def on_mount(self):
         self.anime_mode = False
+        self.available_update = None
+        self.update_dismissed = False
+        self.update_installed = False
         from tui.server import CloudflareServer
         self.cf_server = CloudflareServer(self)
         self.cf_server.start()
@@ -306,6 +310,23 @@ class FanFilmApp(App):
         self.discord_rpc.start()
         
         self.push_screen(HomeScreen())
+        self.check_for_updates_worker()
+
+    @work(thread=True)
+    def check_for_updates_worker(self):
+        try:
+            from tui.updater import check_for_updates
+            info = check_for_updates()
+            if not info:
+                return
+            self.available_update = info
+            if not self.update_dismissed:
+                def _notify_screen():
+                    if isinstance(self.screen, HomeScreen):
+                        self.screen.show_update_notification(info)
+                self.call_from_thread(_notify_screen)
+        except Exception:
+            pass
 
     def on_unmount(self):
         if hasattr(self, 'cf_server') and self.cf_server:

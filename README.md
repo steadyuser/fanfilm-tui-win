@@ -46,6 +46,7 @@ fanfilm-tui
 ### vs `4zjata/fanfilm-tui`
 - **One-file Windows installer** ([`install.ps1`](install.ps1)) preinstalling `uv`, Python 3.12+, `mpv`, `ffmpeg`/`ffprobe`, and `qBittorrent`, plus `PATH` and Start Menu setup.
 - **Headless qBittorrent (no GUI)** — auto-launches an isolated `qBittorrent` instance on a hidden Windows desktop (or `qbittorrent-nox`/offscreen on POSIX) with WebUI preconfigured and stops it on exit.
+- **Update notification** — non-blocking English banner on startup (`Install Update` / `Close`) to pull/upgrade to the latest version.
 - **Packaged & build-ready** — added `pyproject.toml`, `uv.lock`, `MANIFEST.in`, wheel-safe resource paths, isolated profile handling (`--profile` / `%LOCALAPPDATA%\fanfilm`), and the `fanfilm-tui` CLI (`--version`, `--check`, `--profile`).
 - **Windows runtime fixes** — named pipe IPC (`\\.\pipe\fanfilm_mpv_<pid>`) for live `mpv` progress tracking and automatic detection of WinGet/Scoop/`Program Files` binaries.
 
