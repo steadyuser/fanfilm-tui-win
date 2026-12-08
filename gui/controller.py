@@ -15,17 +15,20 @@ import sys
 import tempfile
 from threading import Thread
 import time
+import traceback
 from typing import Any, Callable, Optional
 import urllib.parse
 
 from lib.ff.settings import settings
 from tui.helpers import (
+    append_app_log,
     delete_local_progress,
     is_torrent_source,
     load_local_progress,
     play_in_mpv,
     prepare_scraping_query,
     rate_source,
+    run_mpv_logged,
     sanitize_title,
     save_local_progress,
 )
@@ -1426,19 +1429,36 @@ class GuiController:
 
                 from lib.ff.sources import sources
 
+                prov = getattr(source, "provider", "unknown")
+                host = getattr(source, "hosting", "unknown")
+                raw_url = str(getattr(source, "url", "") or "")
+                self._log(f"[Stream] Resolving source: provider={prov} hosting={host} url={raw_url[:180]}")
+
                 self.post(lambda: setattr(self.stream, "status_text", tr("stream_resolving")))
                 sf = sources()
                 sf.getConstants(ffitem=source.ffitem)
                 resolved = sf.resolve_source(source)
                 if self.stream.cancelled:
+                    self._log(f"[Stream] Cancelled during resolve ({prov})")
                     return
 
-                if resolved and isinstance(resolved, str) and resolved.startswith("magnet:"):
+                if not resolved:
+                    reason = getattr(sf, "last_resolve_error", "") or "empty URL returned"
+                    self._log(f"[Stream ERROR] Resolve failed ({prov}/{host}): {reason}")
+                    err_txt = tr("stream_error", error=reason) if getattr(sf, "last_resolve_error", "") else tr("stream_resolve_failed")
+                    self.post(lambda msg=err_txt: self._end_stream_err(msg))
+                    return
+
+                safe_res = str(resolved).split("|", 1)[0]
+                self._log(f"[Stream] Resolved ({prov}/{host}): {safe_res[:200]}")
+
+                if isinstance(resolved, str) and resolved.startswith("magnet:"):
                     resolved = self._prepare_magnet_stream(resolved)
                     if not resolved or self.stream.cancelled:
                         return
 
                 if not resolved:
+                    self._log(f"[Stream ERROR] Empty playback target after preparation ({prov}/{host})")
                     self.post(lambda: self._end_stream_err(tr("stream_resolve_failed")))
                     return
 
@@ -1452,12 +1472,15 @@ class GuiController:
                 start_sec = prog_data.get(str(ffitem.ref), {}).get("seconds", 0)
                 cmd = play_in_mpv(resolved, media_title, start_time=start_sec)
                 if not cmd:
+                    self._log(f"[Stream ERROR] play_in_mpv failed to build command for {prov}/{host}")
                     self.post(lambda: self._end_stream_err(tr("stream_resolve_failed")))
                     return
 
+                self._log(f"[Stream] Launching mpv ({prov}/{host}) -> {safe_res[:160]}")
                 self.post(lambda: (setattr(self.stream, "status_text", tr("playing_in_mpv")), setattr(self.stream, "progress", 1.0), setattr(self.stream, "playing_in_mpv", True)))
-                self._run_mpv_monitored(cmd, ffitem)
+                self._run_mpv_monitored(cmd, ffitem, source_label=f"{prov}/{host}")
             except Exception as exc:
+                self._log(f"[Stream ERROR] Unhandled exception: {exc}\n{traceback.format_exc().rstrip()}")
                 self.post(lambda e=exc: self._end_stream_err(tr("stream_error", error=e)))
 
         Thread(target=_worker, daemon=True, name="GuiStream").start()
@@ -1555,7 +1578,7 @@ class GuiController:
                     return os.path.join(info["save_path"], file_name)
             time.sleep(1)
 
-    def _run_mpv_monitored(self, cmd: list[str], ffitem: Any) -> None:
+    def _run_mpv_monitored(self, cmd: list[str], ffitem: Any, source_label: str = "") -> None:
         is_win = os.name == "nt"
         sock_path = rf"\\.\pipe\fanfilm_mpv_{os.getpid()}" if is_win else os.path.join(tempfile.gettempdir(), f"fanfilm_mpv_{os.getpid()}")
         if not is_win and os.path.exists(sock_path):
@@ -1613,8 +1636,10 @@ class GuiController:
         self._push_watching_rpc(ffitem, None, None)
         mon = Thread(target=_monitor, daemon=True)
         mon.start()
+        rc = 0
+        mpv_tail: list[str] = []
         try:
-            subprocess.run(run_cmd)
+            rc, mpv_tail = run_mpv_logged(run_cmd, source_label=source_label)
         finally:
             stop_flag["stop"] = True
             if not is_win and os.path.exists(sock_path):
@@ -1626,6 +1651,11 @@ class GuiController:
 
         sec = playback["time"]
         pct = playback["percent"]
+        if rc != 0 and not self.stream.cancelled and sec <= 1.0:
+            err_lines = [ln for ln in mpv_tail if any(w in ln.lower() for w in ("error", "fail", "403", "404", "forbidden", "unable", "cannot", "invalid"))]
+            detail = (err_lines[-1] if err_lines else (mpv_tail[-1] if mpv_tail else "unknown error"))[:140]
+            self.post(lambda c=rc, d=detail: self._end_stream_err(tr("stream_mpv_failed", code=c, detail=d)))
+            return
         if sec > 10:
             itype = "movie" if ffitem.ref.is_movie else ("episode" if ffitem.ref.is_episode else "show")
             save_local_progress(str(ffitem.ref), sec, pct, ffitem.title, ffitem.year, itype)
@@ -1666,7 +1696,13 @@ class GuiController:
         poster = ffitem.getArt("poster") if hasattr(ffitem, "getArt") else None
         self.discord_rpc.set_status(state_val, details_val, is_watching=True, start_time=start_ts, end_time=end_ts, poster_url=poster)
 
+    def _log(self, msg: str) -> None:
+        append_app_log(msg)
+        if self.logs.open:
+            self.post(lambda: self.refresh_logs(scroll_bottom=self.logs.auto_scroll))
+
     def _end_stream_err(self, msg: str) -> None:
+        self._log(f"[Stream ERROR] {msg}")
         self.stream.open = False
         self.notify(msg, severity="error", duration=5.0)
 
@@ -1764,7 +1800,7 @@ class GuiController:
                     downinfo = f"{audio_t} | {chosen.get('language', '').upper()} | {chosen.get('quality', '')} | {chosen.get('info2', '')}"
                     download(fn, yr, fi.getArt("poster"), downinfo, resolved)
             except Exception as exc:
-                print(f"[GUI download error] {exc}", file=sys.stderr)
+                self._log(f"[Download ERROR] {exc}\n{traceback.format_exc().rstrip()}")
 
             def _next():
                 self.dl_modal.active = False
@@ -1830,9 +1866,9 @@ class GuiController:
         self.logs.verbose_fflog = new_val
         settings.set("dev.fflog", "true" if new_val else "false")
         try:
-            from lib.ff.log_utils import LOG_OPTS
+            from lib.ff.log_utils import options as fflog_options
 
-            LOG_OPTS.show_fflog = new_val
+            fflog_options.show_fflog = new_val
         except Exception:
             pass
 

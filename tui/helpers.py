@@ -1,5 +1,8 @@
+from collections import deque
+import subprocess
 import sys
 import textwrap
+from threading import Lock
 import urllib.request
 from PIL import Image
 import os
@@ -7,6 +10,83 @@ import json
 import time
 
 from lib.ff.settings import settings
+
+_LOG_LOCK = Lock()
+
+
+def append_app_log(msg: str) -> None:
+    """Write a timestamped line to the app log file (and stderr if separate)."""
+    line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg.rstrip()}\n"
+    log_path = os.environ.get("FF_LOG_PATH", "").strip()
+    if not log_path:
+        try:
+            from tui.environment import log_path as env_log_path
+
+            log_path = str(env_log_path)
+        except Exception:
+            log_path = ""
+    with _LOG_LOCK:
+        wrote_file = False
+        if log_path:
+            try:
+                os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
+                with open(log_path, "a", encoding="utf-8") as fh:
+                    fh.write(line)
+                    fh.flush()
+                wrote_file = True
+            except Exception:
+                pass
+        stderr_name = getattr(sys.stderr, "name", "")
+        same_target = (
+            wrote_file
+            and log_path
+            and stderr_name
+            and os.path.abspath(stderr_name) == os.path.abspath(log_path)
+        )
+        if not same_target:
+            try:
+                sys.stderr.write(line)
+                sys.stderr.flush()
+            except Exception:
+                pass
+
+
+def run_mpv_logged(run_cmd: list[str], source_label: str = "") -> tuple[int, list[str]]:
+    """Run ``mpv`` capturing output into the app log; return ``(returncode, recent_lines)``."""
+    recent: deque[str] = deque(maxlen=15)
+    try:
+        proc = subprocess.Popen(
+            run_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+    except Exception as exc:
+        append_app_log(f"[MPV ERROR] Failed to start mpv ({source_label}): {exc}")
+        return -1, [str(exc)]
+
+    if proc.stdout is not None:
+        for raw in proc.stdout:
+            text = raw.replace("\r", "\n").strip()
+            if not text:
+                continue
+            for part in text.splitlines():
+                clean = part.strip()
+                if not clean or clean.startswith(("AV:", "V:", "A:", "(Paused)")):
+                    continue
+                recent.append(clean)
+                append_app_log(f"[MPV] {clean}")
+        proc.stdout.close()
+
+    rc = proc.wait()
+    if rc != 0:
+        append_app_log(f"[MPV ERROR] mpv exited with code {rc} ({source_label})")
+    else:
+        append_app_log(f"[MPV] exited cleanly (0) ({source_label})")
+    return rc, list(recent)
 
 def get_truncated_plot(plot: str, width: int = 40, max_lines: int = 15) -> str:
     from tui.i18n import tr
@@ -255,6 +335,7 @@ def play_in_mpv(resolved_url, title="", start_time=0):
         from tui.external_tools import find_tool
         mpv = find_tool("mpv")
         if not mpv:
+            append_app_log("[MPV ERROR] 'mpv' executable not found")
             return None
         cmd = [mpv]
         if start_time > 10:
@@ -293,7 +374,7 @@ def play_in_mpv(resolved_url, title="", start_time=0):
         cmd.append(url)
         return cmd
     except Exception as e:
-        print(f"Error preparing mpv command: {e}", file=sys.stderr)
+        append_app_log(f"[MPV ERROR] Error preparing mpv command: {e}")
         return None
 
 def get_db_path():

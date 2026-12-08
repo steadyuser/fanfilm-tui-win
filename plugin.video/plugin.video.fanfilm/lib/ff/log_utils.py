@@ -262,9 +262,10 @@ def _log(msg: str, level: int = LOGINFO, *,
     try:
         level = custom_log_levels.get(level, level)  # TODO:  outdated, remove it
         if level & LOGFF:
-            if not options.show_fflog:
+            raw_lvl = level & (LOGFF - 1)  # mask (0x10000 -> 0xffff)
+            if not internal and not options.show_fflog and raw_lvl < LOGWARNING:
                 return
-            level &= LOGFF - 1  # mask (0x10000 -> 0xffff)
+            level = raw_lvl
     except Exception as exc:
         xbmc_log(f'log(FF) failed: {exc}', LOGDEBUG)
         return
@@ -592,7 +593,7 @@ def log_exc(exc: Union[BaseException, Callable[..., Any], str, None] = None,
             title = f' == {title} ==   '
         else:
             title = ''
-        log(f'{title}EXCEPTION: {exc!r}{bt_str}', level=level, stack_depth=stack_depth+1, **kwargs)
+        log(f'{title}EXCEPTION: {exc!r}{bt_str}', level=level, stack_depth=stack_depth+1, internal=internal, **kwargs)
     elif callable(exc):
         # decorator
         @wraps(exc)

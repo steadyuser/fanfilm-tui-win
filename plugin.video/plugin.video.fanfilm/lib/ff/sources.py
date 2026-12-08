@@ -273,6 +273,7 @@ class sources:
         self.test = {}
         self.lang = control.apiLanguage()["tmdb"] or "en"
         self.exts = ("avi", "mkv", "mp4", ".ts", "mpg")  # dozwolone rozszerzenia filmów
+        self.last_resolve_error: str = ""
 
     def play(self,
              media_type: MediaType,
@@ -2163,6 +2164,7 @@ class sources:
 
     def resolve_source(self, item: Source, /, info: bool = False, for_resolve: SourceResolveKwargs | None = None, **kwargs) -> str | None:
         fflog("sourcesResolve")
+        self.last_resolve_error = ""
         if for_resolve is None:
             for_resolve = {}
         try:
@@ -2252,6 +2254,7 @@ class sources:
         except DeadLink as e:
             # Przewidywane błędy (martwe źródło, invalid URL, itd.) - logujemy jako warning
             error_msg = str(e)
+            self.last_resolve_error = error_msg
             fflog.warning(f'Failed to resolve source: {error_msg}')
             if info:
                 control.infoDialog(f'{error_msg}', sound=False, icon='INFO')
@@ -2259,7 +2262,8 @@ class sources:
 
         except Exception as e:
             # Nieprzewidziane błędy - logujemy jako exception
-            fflog_exc()
+            self.last_resolve_error = str(e) or type(e).__name__
+            fflog_exc(internal=True)
             error_info = L(32401, 'No stream available')
             if str(e):
                 import xbmcgui

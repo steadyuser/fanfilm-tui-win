@@ -8,7 +8,7 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Label, ProgressBar, Footer
 
-from tui.helpers import play_in_mpv
+from tui.helpers import append_app_log, play_in_mpv, run_mpv_logged
 from tui.i18n import LocalizedBindingsMixin, tr
 from lib.ff.settings import settings
 
@@ -63,10 +63,14 @@ class StreamScreen(LocalizedBindingsMixin, Screen):
                 return
 
             from lib.ff.sources import sources
+            append_app_log(f"[Stream] Resolving source: provider={self.source.provider} hosting={self.source.hosting}")
             self.app.call_from_thread(self.update_status, tr("stream_resolving"))
             sf = sources()
             sf.getConstants(ffitem=self.source.ffitem)
             resolved = sf.resolve_source(self.source)
+            if not resolved:
+                err_reason = getattr(sf, "last_resolve_error", "") or "empty URL"
+                append_app_log(f"[Stream ERROR] Resolve failed ({self.source.provider}/{self.source.hosting}): {err_reason}")
             
             if self.cancelled:
                 return
@@ -343,9 +347,11 @@ class StreamScreen(LocalizedBindingsMixin, Screen):
                         monitor_thread = Thread(target=monitor, daemon=True)
                         monitor_thread.start()
 
+                        rc = 0
+                        mpv_tail = []
                         try:
                             with self.app.suspend():
-                                subprocess.run(run_cmd)
+                                rc, mpv_tail = run_mpv_logged(run_cmd, source_label=f"{self.source.provider}/{self.source.hosting}")
                         finally:
                             monitor_thread.stop = True
                             if not is_windows and os.path.exists(socket_path):
@@ -357,6 +363,10 @@ class StreamScreen(LocalizedBindingsMixin, Screen):
                         percent_watched = playback_state["percent"]
                         seconds_watched = playback_state["time"]
                         self.app.log(f"MPV finished playback. Last watched percent: {percent_watched}%, seconds: {seconds_watched}")
+                        if rc != 0 and seconds_watched <= 1.0:
+                            err_lines = [ln for ln in mpv_tail if any(w in ln.lower() for w in ("error", "fail", "403", "404", "forbidden", "unable", "cannot"))]
+                            detail = (err_lines[-1] if err_lines else (mpv_tail[-1] if mpv_tail else "unknown"))[:140]
+                            self.notify(tr("stream_mpv_failed", code=rc, detail=detail), severity="error")
 
                         # Save local progress
                         if seconds_watched > 10:
