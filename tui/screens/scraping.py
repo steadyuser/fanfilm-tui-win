@@ -39,7 +39,7 @@ class ScrapingScreen(Screen):
             poster_url = None
             if hasattr(self.item, 'getArt'):
                 poster_url = self.item.getArt("poster") or self.item.getArt("tvshow.poster") or self.item.getArt("thumb") or self.item.getArt("landscape")
-            self.app.discord_rpc.set_status(state_val, details_val, poster_url=poster_url)
+            self.app.discord_rpc.set_status(state_val, details_val, is_scraping=True, poster_url=poster_url)
 
     @work(thread=True)
     def run_scraping(self):

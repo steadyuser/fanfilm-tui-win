@@ -4,13 +4,14 @@ from textual.screen import Screen
 from textual.widgets import Label, DataTable, Footer
 
 from tui.helpers import rate_source
-from tui.i18n import tr, update_binding_descriptions
+from tui.i18n import LocalizedBindingsMixin, tr
 
-class ScraperStatusScreen(Screen):
+class ScraperStatusScreen(LocalizedBindingsMixin, Screen):
     BINDINGS = [
         ("escape", "continue_flow", "Continue"),
         ("enter", "continue_flow", "Continue"),
     ]
+    BINDING_DESC_KEYS = {"continue_flow": "bind_continue"}
 
     def __init__(self, statuses, found, queue):
         super().__init__()
@@ -25,7 +26,7 @@ class ScraperStatusScreen(Screen):
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
-        update_binding_descriptions(self, {"continue_flow": "bind_continue"})
+        self.refresh_bindings()
         table = self.query_one(DataTable)
         table.add_columns(tr("col_scraper"), tr("col_status_err"))
         for scraper, status in sorted(self.statuses.items()):

@@ -4,8 +4,9 @@ from textual.screen import Screen
 from textual.widgets import Footer, Static
 
 from tui.components.meta_panel import MetaPanel
+from tui.i18n import LocalizedBindingsMixin
 
-class BaseScreen(Screen):
+class BaseScreen(LocalizedBindingsMixin, Screen):
     def compose(self) -> ComposeResult:
         with Horizontal():
             with Vertical(id="left-pane"):

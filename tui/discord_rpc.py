@@ -43,7 +43,7 @@ class DiscordRPCManager:
         if enabled and (not old_enabled or client_id != old_client_id):
             self._queue.put({"action": "connect"})
 
-    def set_status(self, state, details, is_watching=False, start_time=None, end_time=None, poster_url=None):
+    def set_status(self, state, details, is_watching=False, is_scraping=False, start_time=None, end_time=None, poster_url=None):
         if not self.enabled:
             return
             
@@ -59,23 +59,22 @@ class DiscordRPCManager:
             final_details = details if show_watching else tr("rpc_watching_video")
             final_start = start_time if show_time else None
             final_end = end_time if show_time else None
-        else:
-            is_scraping = state in (tr("rpc_scraping"), "Szuka źródeł", "Searching sources")
-            if is_scraping:
-                show_scraping = settings.getString("tui.discord_show_scraping") != "false"
-                if not show_scraping:
-                    self.clear_status()
-                    return
-                final_state = state
-                final_details = details
-            else: # Menu browsing
-                show_menu = settings.getString("tui.discord_show_menu") != "false"
-                if not show_menu:
-                    self.clear_status()
-                    return
-                final_state = state
-                final_details = details
-            
+        elif is_scraping:
+            show_scraping = settings.getString("tui.discord_show_scraping") != "false"
+            if not show_scraping:
+                self.clear_status()
+                return
+            final_state = state
+            final_details = details
+            final_start = None
+            final_end = None
+        else: # Menu browsing
+            show_menu = settings.getString("tui.discord_show_menu") != "false"
+            if not show_menu:
+                self.clear_status()
+                return
+            final_state = state
+            final_details = details
             final_start = None
             final_end = None
 

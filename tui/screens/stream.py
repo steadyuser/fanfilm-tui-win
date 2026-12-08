@@ -9,13 +9,14 @@ from textual.screen import Screen
 from textual.widgets import Label, ProgressBar, Footer
 
 from tui.helpers import play_in_mpv
-from tui.i18n import tr, update_binding_descriptions
+from tui.i18n import LocalizedBindingsMixin, tr
 from lib.ff.settings import settings
 
-class StreamScreen(Screen):
+class StreamScreen(LocalizedBindingsMixin, Screen):
     BINDINGS = [
         ("escape", "cancel_streaming", "Cancel")
     ]
+    BINDING_DESC_KEYS = {"cancel_streaming": "btn_cancel"}
 
     def __init__(self, source):
         super().__init__()
@@ -30,7 +31,7 @@ class StreamScreen(Screen):
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
-        update_binding_descriptions(self, {"cancel_streaming": "btn_cancel"})
+        self.refresh_bindings()
         self.query_one(ProgressBar).progress = 5
         self.progress_timer = self.set_interval(0.2, self.tick_progress)
         self.start_streaming()

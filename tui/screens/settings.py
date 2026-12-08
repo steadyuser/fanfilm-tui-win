@@ -6,11 +6,12 @@ from textual.screen import Screen
 
 from lib.ff.settings import settings
 from tui import __version__
-from tui.i18n import get_ui_lang, tr, update_binding_descriptions
+from tui.i18n import LocalizedBindingsMixin, get_ui_lang, tr
 
 
-class SettingsScreen(Screen):
+class SettingsScreen(LocalizedBindingsMixin, Screen):
     BINDINGS = [("escape", "app.pop_screen", "Back")]
+    BINDING_DESC_KEYS = {"app.pop_screen": "bind_back"}
 
     def compose(self) -> ComposeResult:
         with Vertical(id="settings-pane"):
@@ -202,7 +203,7 @@ class SettingsScreen(Screen):
         self.query_one("#pane-updates").display = (active_tab_id == "tab-updates")
 
     def on_mount(self) -> None:
-        update_binding_descriptions(self, {"app.pop_screen": "bind_back"})
+        self.refresh_bindings()
         ui_lang_val = get_ui_lang()
 
         lang_val = settings.getString("providers.lang")
@@ -445,7 +446,7 @@ class SettingsScreen(Screen):
 
             # Re-run setup to re-configure enabled providers and bindings
             self.app.setup_settings()
-            update_binding_descriptions(self.app, {"quit": "bind_quit", "command_palette": "bind_menu"})
+            self.app.refresh_bindings()
 
             # Apply theme immediately
             self.app.theme = theme_val

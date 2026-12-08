@@ -3,11 +3,12 @@ from textual import work
 from textual.app import ComposeResult
 from textual.widgets import Label, DataTable
 
-from tui.i18n import tr, update_binding_descriptions
+from tui.i18n import tr
 from tui.screens.base import BaseScreen
 
 class SeasonScreen(BaseScreen):
     BINDINGS = [("escape", "app.pop_screen", "Back")]
+    BINDING_DESC_KEYS = {"app.pop_screen": "bind_back"}
 
     def __init__(self, tvshow):
         super().__init__()
@@ -19,7 +20,7 @@ class SeasonScreen(BaseScreen):
 
     def on_mount(self) -> None:
         super().on_mount()
-        update_binding_descriptions(self, {"app.pop_screen": "bind_back"})
+        self.refresh_bindings()
         self.query_one("#meta-panel").update_meta(self.tvshow)
         self.load_seasons()
 

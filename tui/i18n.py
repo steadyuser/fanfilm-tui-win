@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 
 from lib.ff.settings import settings
 
@@ -614,15 +615,29 @@ def apply_locale_from_ui_lang(ui_lang: str | None = None) -> str:
     return locale
 
 
+_PLACEHOLDER_RE = re.compile(r"\{\{|\}\}|\{([a-zA-Z_][a-zA-Z0-9_]*)(?::([^{}]*))?\}")
+
+
 def tr(key: str, **kwargs) -> str:
     lang = get_ui_lang()
     template = STRINGS.get(lang, STRINGS["en"]).get(key) or STRINGS["en"].get(key, key)
-    if kwargs:
-        try:
-            return template.format(**kwargs)
-        except Exception:
-            return template
-    return template
+    if not kwargs:
+        return template
+
+    def _replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name is None or name not in kwargs:
+            return match.group(0)
+        val = kwargs[name]
+        spec = match.group(2)
+        if spec is not None:
+            try:
+                return format(val, spec)
+            except (ValueError, TypeError):
+                return str(val)
+        return str(val)
+
+    return _PLACEHOLDER_RE.sub(_replace, template)
 
 
 def get_genre_map() -> dict[int, str]:
@@ -633,20 +648,38 @@ def get_anime_genres() -> list[dict[str, str]]:
     return ANIME_GENRES.get(get_ui_lang(), ANIME_GENRES["en"])
 
 
-def update_binding_descriptions(target, action_to_key: dict[str, str]) -> None:
-    """Update Textual binding descriptions on a screen or app for the active UI language."""
-    try:
-        bindings = getattr(target, "_bindings", None)
-        if not bindings:
-            return
-        for key_str, binding_list in list(bindings.key_to_bindings.items()):
-            bindings.key_to_bindings[key_str] = [
-                dataclasses.replace(b, description=tr(action_to_key[b.action]))
-                if b.action in action_to_key
-                else b
-                for b in binding_list
-            ]
-        if hasattr(target, "refresh_bindings"):
-            target.refresh_bindings()
-    except Exception:
-        pass
+_APP_BINDING_DESC_KEYS: dict[str, str] = {
+    "quit": "bind_quit",
+    "command_palette": "bind_menu",
+}
+
+
+def localize_active_bindings(active_bindings: dict, action_to_key: dict[str, str]) -> dict:
+    """Return active_bindings with translated Binding descriptions via Textual's public API."""
+    from textual.binding import ActiveBinding
+
+    key_map = {**_APP_BINDING_DESC_KEYS, **action_to_key}
+    localized = {}
+    for key_str, entry in active_bindings.items():
+        desc_key = key_map.get(entry.binding.action)
+        if desc_key is None:
+            localized[key_str] = entry
+            continue
+        new_binding = dataclasses.replace(entry.binding, description=tr(desc_key))
+        localized[key_str] = ActiveBinding(
+            entry.node,
+            new_binding,
+            entry.enabled,
+            entry.tooltip,
+        )
+    return localized
+
+
+class LocalizedBindingsMixin:
+    """Screen mixin that localizes binding descriptions via public Screen.active_bindings."""
+
+    BINDING_DESC_KEYS: dict[str, str] = {}
+
+    @property
+    def active_bindings(self):
+        return localize_active_bindings(super().active_bindings, self.BINDING_DESC_KEYS)

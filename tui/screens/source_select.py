@@ -9,12 +9,12 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, DataTable, Label, Static, Tabs, Tab
 
-from tui.i18n import tr, update_binding_descriptions
+from tui.i18n import LocalizedBindingsMixin, tr
 from tui.screens.stream import StreamScreen
 from tui.screens.download import DownloadScreen
 
 
-class SourceSelectScreen(Screen):
+class SourceSelectScreen(LocalizedBindingsMixin, Screen):
     BINDINGS = [
         ("escape", "app.pop_screen", "Back"),
         ("enter", "stream_source", "Stream (MPV)"),
@@ -26,6 +26,17 @@ class SourceSelectScreen(Screen):
         ("l", "cycle_lang", "Language"),
         ("o", "cycle_sort", "Sort"),
     ]
+    BINDING_DESC_KEYS = {
+        "app.pop_screen": "bind_back",
+        "stream_source": "bind_stream_mpv",
+        "download_source": "bind_download",
+        "filter_torrents": "bind_tab_torrents",
+        "filter_web": "bind_tab_web",
+        "filter_all": "bind_tab_all",
+        "cycle_quality": "bind_quality",
+        "cycle_lang": "bind_lang",
+        "cycle_sort": "bind_sort",
+    }
 
     DEFAULT_CSS = """
     SourceSelectScreen {
@@ -208,31 +219,14 @@ class SourceSelectScreen(Screen):
             )
         )
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "cycle_sort":
+            return self.active_type_filter == "torrents"
+        return True
+
     def on_mount(self) -> None:
-        update_binding_descriptions(
-            self,
-            {
-                "app.pop_screen": "bind_back",
-                "stream_source": "bind_stream_mpv",
-                "download_source": "bind_download",
-                "filter_torrents": "bind_tab_torrents",
-                "filter_web": "bind_tab_web",
-                "filter_all": "bind_tab_all",
-                "cycle_quality": "bind_quality",
-                "cycle_lang": "bind_lang",
-                "cycle_sort": "bind_sort",
-            },
-        )
         table = self.query_one("#sources-table", DataTable)
         table.add_columns(tr("col_provider_type"), tr("col_quality"), tr("col_lang"), tr("col_info"))
-        
-        # Hide sorting key binding on startup since the default active tab is "Wszystko"
-        import dataclasses
-        if "o" in self._bindings.key_to_bindings:
-            self._bindings.key_to_bindings["o"] = [
-                dataclasses.replace(b, show=False)
-                for b in self._bindings.key_to_bindings["o"]
-            ]
         self.refresh_bindings()
 
         self.apply_filters()
@@ -399,15 +393,7 @@ class SourceSelectScreen(Screen):
         elif tab_id == "tab-web":
             self.active_type_filter = "web"
         
-        is_torrents = (self.active_type_filter == "torrents")
-        import dataclasses
-        if "o" in self._bindings.key_to_bindings:
-            self._bindings.key_to_bindings["o"] = [
-                dataclasses.replace(b, show=is_torrents)
-                for b in self._bindings.key_to_bindings["o"]
-            ]
         self.refresh_bindings()
-        
         self.apply_filters()
 
     def action_filter_torrents(self) -> None:

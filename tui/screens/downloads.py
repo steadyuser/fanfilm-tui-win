@@ -3,14 +3,15 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Label, DataTable, Footer
 
-from tui.i18n import tr, update_binding_descriptions
+from tui.i18n import LocalizedBindingsMixin, tr
 from tui.trackers import dl_tracker
 
-class DownloadsScreen(Screen):
+class DownloadsScreen(LocalizedBindingsMixin, Screen):
     BINDINGS = [
         ("escape", "app.pop_screen", "Back"),
         ("r", "refresh_list", "Refresh")
     ]
+    BINDING_DESC_KEYS = {"app.pop_screen": "bind_back", "refresh_list": "bind_refresh"}
 
     def compose(self) -> ComposeResult:
         with Vertical(id="downloads-pane"):
@@ -19,7 +20,7 @@ class DownloadsScreen(Screen):
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
-        update_binding_descriptions(self, {"app.pop_screen": "bind_back", "refresh_list": "bind_refresh"})
+        self.refresh_bindings()
         table = self.query_one(DataTable)
         table.add_columns(tr("col_file"), tr("col_status"), tr("col_progress"), tr("col_speed"))
         self.timer = self.set_interval(1.0, self.update_table)

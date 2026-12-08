@@ -303,8 +303,7 @@ class FanFilmApp(App):
         self.cf_server.start()
         
         self.setup_settings()
-        from tui.i18n import update_binding_descriptions
-        update_binding_descriptions(self, {"quit": "bind_quit", "command_palette": "bind_menu"})
+        self.refresh_bindings()
         
         # Load theme from settings
         theme_val = settings.getString("tui.theme")

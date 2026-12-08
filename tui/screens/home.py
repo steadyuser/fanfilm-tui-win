@@ -9,7 +9,7 @@ from textual.binding import Binding
 from lib.ff.settings import settings
 from tui.screens.base import BaseScreen
 from tui.helpers import rate_source, sanitize_title
-from tui.i18n import get_anime_genres, get_genre_map, get_ui_lang, tr, update_binding_descriptions
+from tui.i18n import get_anime_genres, get_genre_map, get_ui_lang, tr
 
 class HomeScreen(BaseScreen):
     BINDINGS = [
@@ -24,6 +24,17 @@ class HomeScreen(BaseScreen):
         Binding("{", "resize_desc_decrease", "Info -"),
         Binding("}", "resize_desc_increase", "Info +"),
     ]
+    BINDING_DESC_KEYS = {
+        "escape": "bind_back",
+        "filter_movies": "bind_movies",
+        "filter_shows": "bind_shows",
+        "filter_all": "bind_all",
+        "delete_progress": "bind_delete",
+        "resize_menu_decrease": "bind_menu_dec",
+        "resize_menu_increase": "bind_menu_inc",
+        "resize_desc_decrease": "bind_desc_dec",
+        "resize_desc_increase": "bind_desc_inc",
+    }
 
     def action_escape(self) -> None:
         if len(self.app.screen_stack) > 2:
@@ -316,25 +327,10 @@ class HomeScreen(BaseScreen):
                 yield Input(placeholder=tr("search_placeholder"), id="search-input")
                 yield DataTable(id="results-table", cursor_type="row")
 
-    def _sync_home_bindings(self) -> None:
-        update_binding_descriptions(
-            self,
-            {
-                "escape": "bind_back",
-                "filter_movies": "bind_movies",
-                "filter_shows": "bind_shows",
-                "filter_all": "bind_all",
-                "delete_progress": "bind_delete",
-                "resize_menu_decrease": "bind_menu_dec",
-                "resize_menu_increase": "bind_menu_inc",
-                "resize_desc_decrease": "bind_desc_dec",
-                "resize_desc_increase": "bind_desc_inc",
-            },
-        )
-
     def on_mount(self) -> None:
         super().on_mount()
-        self._sync_home_bindings()
+        self._rendered_lang = get_ui_lang()
+        self.refresh_bindings()
         self.update_sidebar()
         
         # Restore menu sidebar width from settings
@@ -396,14 +392,16 @@ class HomeScreen(BaseScreen):
             else:
                 sidebar.display = True
             current_lang = get_ui_lang()
-            if current_lang != getattr(self, "_rendered_lang", current_lang):
+            if current_lang != getattr(self, "_rendered_lang", None):
                 self._rendered_lang = current_lang
-                self._sync_home_bindings()
+                self.refresh_bindings()
                 self.update_sidebar()
                 self.query_one("#search-input", Input).placeholder = tr("search_placeholder")
                 self.load_genre_map()
                 if self.current_menu_id in ("menu-trending", "menu-popular", "menu-top-rated", "menu-genres", "menu-seasonal", "menu-progress"):
                     self.select_menu_option(self.current_menu_id)
+                elif self.current_menu_id == "menu-search" and not self.results:
+                    self.prepare_media_table()
                 else:
                     self.prepare_media_table()
                     self.update_table_rows()
@@ -506,6 +504,15 @@ class HomeScreen(BaseScreen):
             self.update_sidebar()
             self.select_menu_option("menu-trending")
             return
+        if opt_id == "menu-downloads":
+            self.app.action_goto_downloads()
+            return
+        if opt_id == "menu-settings":
+            self.app.action_goto_settings()
+            return
+        if opt_id == "menu-quit":
+            self.app.action_quit()
+            return
             
         self.current_menu_id = opt_id
 
@@ -540,12 +547,6 @@ class HomeScreen(BaseScreen):
             inp.focus()
             if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
                 self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_search"))
-        elif opt_id == "menu-downloads":
-            self.app.action_goto_downloads()
-        elif opt_id == "menu-settings":
-            self.app.action_goto_settings()
-        elif opt_id == "menu-quit":
-            self.app.action_quit()
         else:
             inp.display = False
             if opt_id == "menu-trending":
