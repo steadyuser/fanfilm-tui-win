@@ -3,23 +3,25 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Label, DataTable, Footer
 
+from tui.i18n import tr, update_binding_descriptions
 from tui.trackers import dl_tracker
 
 class DownloadsScreen(Screen):
     BINDINGS = [
-        ("escape", "app.pop_screen", "Powrót"),
-        ("r", "refresh_list", "Odśwież")
+        ("escape", "app.pop_screen", "Back"),
+        ("r", "refresh_list", "Refresh")
     ]
 
     def compose(self) -> ComposeResult:
         with Vertical(id="downloads-pane"):
-            yield Label("Aktywne i Zakończone Pobierania", classes="title-label")
+            yield Label(tr("downloads_title"), classes="title-label")
             yield DataTable(id="downloads-table", cursor_type="row")
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
+        update_binding_descriptions(self, {"app.pop_screen": "bind_back", "refresh_list": "bind_refresh"})
         table = self.query_one(DataTable)
-        table.add_columns("Plik", "Status", "Postęp", "Prędkość")
+        table.add_columns(tr("col_file"), tr("col_status"), tr("col_progress"), tr("col_speed"))
         self.timer = self.set_interval(1.0, self.update_table)
         self.update_table()
 

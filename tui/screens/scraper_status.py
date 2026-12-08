@@ -4,11 +4,12 @@ from textual.screen import Screen
 from textual.widgets import Label, DataTable, Footer
 
 from tui.helpers import rate_source
+from tui.i18n import tr, update_binding_descriptions
 
 class ScraperStatusScreen(Screen):
     BINDINGS = [
-        ("escape", "continue_flow", "Kontynuuj"),
-        ("enter", "continue_flow", "Kontynuuj"),
+        ("escape", "continue_flow", "Continue"),
+        ("enter", "continue_flow", "Continue"),
     ]
 
     def __init__(self, statuses, found, queue):
@@ -19,19 +20,20 @@ class ScraperStatusScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="scraper-status-pane"):
-            yield Label("Statusy Scraperów (Tryb Zaawansowany)", classes="title-label")
+            yield Label(tr("scraper_status_title"), classes="title-label")
             yield DataTable(id="status-table", cursor_type="row")
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
+        update_binding_descriptions(self, {"continue_flow": "bind_continue"})
         table = self.query_one(DataTable)
-        table.add_columns("Scraper", "Status / Błąd")
+        table.add_columns(tr("col_scraper"), tr("col_status_err"))
         for scraper, status in sorted(self.statuses.items()):
-            if "Błąd" in status or "Exception" in status or "failed" in status.lower():
+            if "Błąd" in status or "Error" in status or "Exception" in status or "failed" in status.lower():
                 color = "red"
             elif "OK" in status:
                 color = "green"
-            elif "Brak" in status:
+            elif "Brak" in status or "None" in status:
                 color = "yellow"
             else:
                 color = "white"
@@ -41,7 +43,7 @@ class ScraperStatusScreen(Screen):
     def action_continue_flow(self):
         # Normal scraping finished flow
         if not self.found:
-            self.notify("Nie znaleziono żadnych źródeł dla tej pozycji.", severity="warning")
+            self.notify(tr("no_sources_found"), severity="warning")
             if len(self.queue) > 1:
                 self.queue.pop(0)
                 from tui.screens.scraping import ScrapingScreen

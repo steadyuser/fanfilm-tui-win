@@ -48,6 +48,7 @@ class DiscordRPCManager:
             return
             
         from lib.ff.settings import settings
+        from tui.i18n import tr
         
         # Check granular permissions
         if is_watching:
@@ -55,11 +56,11 @@ class DiscordRPCManager:
             show_time = settings.getString("tui.discord_show_time") != "false"
             
             final_state = state
-            final_details = details if show_watching else "Ogląda wideo"
+            final_details = details if show_watching else tr("rpc_watching_video")
             final_start = start_time if show_time else None
             final_end = end_time if show_time else None
         else:
-            is_scraping = state == "Szuka źródeł"
+            is_scraping = state in (tr("rpc_scraping"), "Szuka źródeł", "Searching sources")
             if is_scraping:
                 show_scraping = settings.getString("tui.discord_show_scraping") != "false"
                 if not show_scraping:

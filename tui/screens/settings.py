@@ -1,155 +1,183 @@
+from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual.widgets import Label, Input, Select, Button, Footer, Tabs, Tab
 from textual.screen import Screen
 
 from lib.ff.settings import settings
+from tui import __version__
+from tui.i18n import get_ui_lang, tr, update_binding_descriptions
+
 
 class SettingsScreen(Screen):
-    BINDINGS = [("escape", "app.pop_screen", "Powrót")]
+    BINDINGS = [("escape", "app.pop_screen", "Back")]
 
     def compose(self) -> ComposeResult:
         with Vertical(id="settings-pane"):
-            yield Label("Ustawienia", classes="title-label")
-            
+            yield Label(tr("settings_title"), classes="title-label")
+
             yield Tabs(
-                Tab("Ogólne", id="tab-general"),
-                Tab("Ścieżki", id="tab-paths"),
-                Tab("Torrenty", id="tab-torrents"),
-                Tab("Discord", id="tab-discord"),
+                Tab(tr("tab_general"), id="tab-general"),
+                Tab(tr("tab_paths"), id="tab-paths"),
+                Tab(tr("tab_torrents"), id="tab-torrents"),
+                Tab(tr("tab_discord"), id="tab-discord"),
+                Tab(tr("tab_updates"), id="tab-updates"),
             )
-            
+
             with VerticalScroll(id="settings-content"):
                 with Vertical(id="pane-general"):
-                    yield Label("Język źródeł (Scrapery):")
-                    lang_options = [("Tylko Polskie", "Polish"), ("Tylko Angielskie", "English"), ("Polskie i Angielskie", "Polish+English")]
+                    yield Label(tr("set_ui_lang"))
+                    ui_lang_options = [("English", "en"), ("Polski", "pl")]
+                    yield Select(ui_lang_options, id="ui-lang-select", allow_blank=False)
+
+                    yield Label(tr("set_sources_lang"))
+                    lang_options = [
+                        (tr("opt_lang_pl"), "Polish"),
+                        (tr("opt_lang_en"), "English"),
+                        (tr("opt_lang_both"), "Polish+English"),
+                    ]
                     yield Select(lang_options, id="lang-select", allow_blank=False)
-                    
-                    yield Label("Styl wyświetlania plakatów:")
+
+                    yield Label(tr("set_poster_style"))
                     poster_options = [
-                        ("Automatyczny (Detekcja)", "auto"),
-                        ("SIXEL (Wysoka rozdzielczość)", "sixel"),
-                        ("Kitty Protocol (Wysoka rozdzielczość)", "kitty"),
-                        ("Blokowy (Unicode Halfcell)", "halfcell"),
-                        ("Tekstowy (ASCII Art)", "ascii")
+                        (tr("opt_poster_auto"), "auto"),
+                        (tr("opt_poster_sixel"), "sixel"),
+                        (tr("opt_poster_kitty"), "kitty"),
+                        (tr("opt_poster_halfcell"), "halfcell"),
+                        (tr("opt_poster_ascii"), "ascii"),
                     ]
                     yield Select(poster_options, id="poster-select", allow_blank=False)
 
-                    yield Label("Motyw kolorystyczny TUI:")
+                    yield Label(tr("set_theme"))
                     theme_options = [
-                        ("Textual Dark (Ciemny)", "textual-dark"),
-                        ("Textual Light (Jasny)", "textual-light"),
-                        ("Tokyo Night (Tokio)", "tokyo-night"),
-                        ("Dracula (Wampir)", "dracula"),
-                        ("Nord (Północ)", "nord"),
-                        ("Gruvbox (Retro)", "gruvbox"),
-                        ("Catppuccin Mocha (Kawa)", "catppuccin-mocha"),
-                        ("Monokai (Klasyczny)", "monokai"),
+                        ("Textual Dark", "textual-dark"),
+                        ("Textual Light", "textual-light"),
+                        ("Tokyo Night", "tokyo-night"),
+                        ("Dracula", "dracula"),
+                        ("Nord", "nord"),
+                        ("Gruvbox", "gruvbox"),
+                        ("Catppuccin Mocha", "catppuccin-mocha"),
+                        ("Monokai", "monokai"),
                         ("Solarized Dark", "solarized-dark"),
-                        ("Rose Pine (Różany)", "rose-pine")
+                        ("Rose Pine", "rose-pine"),
                     ]
                     yield Select(theme_options, id="theme-select", allow_blank=False)
-                    
-                    yield Label("Tryb zaawansowany scraperów:")
+
+                    yield Label(tr("set_adv_mode"))
                     adv_options = [
-                        ("Wyłączony (Standardowy)", "false"),
-                        ("Włączony (Pokazuj błędy)", "true")
+                        (tr("opt_disabled_std"), "false"),
+                        (tr("opt_enabled_errs"), "true"),
                     ]
                     yield Select(adv_options, id="advanced-select", allow_blank=False)
-                    
-                    yield Label("Typ menu (Menu layout):")
+
+                    yield Label(tr("set_menu_layout"))
                     menu_type_options = [
-                        ("Panel boczny (Sidebar)", "sidebar"),
-                        ("Paleta komend (Ctrl+P)", "command_palette")
+                        (tr("opt_menu_sidebar"), "sidebar"),
+                        (tr("opt_menu_palette"), "command_palette"),
                     ]
                     yield Select(menu_type_options, id="menu-type-select", allow_blank=False)
 
-                    yield Label("Język tytułów Anime:")
+                    yield Label(tr("set_anime_title"))
                     anime_title_options = [
-                        ("Japoński zromanizowany (Romaji)", "romaji"),
-                        ("Angielski (English)", "english")
+                        (tr("opt_anime_romaji"), "romaji"),
+                        (tr("opt_anime_english"), "english"),
                     ]
                     yield Select(anime_title_options, id="anime-title-select", allow_blank=False)
 
                 with Vertical(id="pane-discord"):
-                    yield Label("Włącz Discord RPC (Status aktywności):")
+                    yield Label(tr("set_rpc_enable"))
                     rpc_options = [
-                        ("Włączony", "true"),
-                        ("Wyłączony", "false")
+                        (tr("opt_enabled"), "true"),
+                        (tr("opt_disabled"), "false"),
                     ]
                     yield Select(rpc_options, id="rpc-select", allow_blank=False)
 
-                    yield Label("Discord Client ID (Opcjonalny):")
-                    yield Input(placeholder="Wpisz własny Client ID...", id="rpc-client-id")
+                    yield Label(tr("set_rpc_client_id"))
+                    yield Input(placeholder=tr("set_rpc_client_id_ph"), id="rpc-client-id")
 
-                    yield Label("Discord RPC - Pokazuj aktywność w menu:")
-                    yield Select([("Tak", "true"), ("Nie", "false")], id="rpc-menu-select", allow_blank=False)
+                    yield Label(tr("set_rpc_menu"))
+                    yield Select([(tr("opt_yes"), "true"), (tr("opt_no"), "false")], id="rpc-menu-select", allow_blank=False)
 
-                    yield Label("Discord RPC - Pokazuj szukanie źródeł:")
-                    yield Select([("Tak", "true"), ("Nie", "false")], id="rpc-scraping-select", allow_blank=False)
+                    yield Label(tr("set_rpc_scraping"))
+                    yield Select([(tr("opt_yes"), "true"), (tr("opt_no"), "false")], id="rpc-scraping-select", allow_blank=False)
 
-                    yield Label("Discord RPC - Pokazuj szczegóły oglądania:")
-                    yield Select([("Tak", "true"), ("Nie", "false")], id="rpc-watching-select", allow_blank=False)
+                    yield Label(tr("set_rpc_watching"))
+                    yield Select([(tr("opt_yes"), "true"), (tr("opt_no"), "false")], id="rpc-watching-select", allow_blank=False)
 
-                    yield Label("Discord RPC - Pokazuj pozostały czas:")
-                    yield Select([("Tak", "true"), ("Nie", "false")], id="rpc-time-select", allow_blank=False)
+                    yield Label(tr("set_rpc_time"))
+                    yield Select([(tr("opt_yes"), "true"), (tr("opt_no"), "false")], id="rpc-time-select", allow_blank=False)
 
-                    yield Label("Discord RPC - Pokazuj ikony (grafiki):")
-                    yield Select([("Tak", "true"), ("Nie", "false")], id="rpc-images-select", allow_blank=False)
-                    
+                    yield Label(tr("set_rpc_images"))
+                    yield Select([(tr("opt_yes"), "true"), (tr("opt_no"), "false")], id="rpc-images-select", allow_blank=False)
+
                 with Vertical(id="pane-paths"):
-                    yield Label("Katalog pobierania filmów:")
+                    yield Label(tr("set_movie_path"))
                     yield Input(id="movie-path")
-                    
-                    yield Label("Katalog pobierania seriali:")
+
+                    yield Label(tr("set_tv_path"))
                     yield Input(id="tv-path")
-                    
+
                 with Vertical(id="pane-torrents"):
-                    yield Label("Silnik strumieniowania torrentów:")
+                    yield Label(tr("set_torrent_engine"))
                     engine_options = [
-                        ("qBittorrent (Lokalny)", "qbittorrent"),
-                        ("WebTorrent CLI (npx)", "webtorrent")
+                        (tr("opt_engine_qb"), "qbittorrent"),
+                        (tr("opt_engine_wt"), "webtorrent"),
                     ]
                     yield Select(engine_options, id="engine-select", allow_blank=False)
 
-                    yield Label("Torrentio Base URL (Config):")
+                    yield Label(tr("set_torrentio_url"))
                     yield Input(id="torrentio-url")
-                    
-                    yield Label("qBittorrent WebUI URL:")
+
+                    yield Label(tr("set_qb_url"))
                     yield Input(id="qb-url")
-                    
-                    yield Label("qBittorrent Użytkownik:")
+
+                    yield Label(tr("set_qb_user"))
                     yield Input(id="qb-username")
-                    
-                    yield Label("qBittorrent Hasło:")
+
+                    yield Label(tr("set_qb_pass"))
                     yield Input(id="qb-password", password=True)
 
-                    yield Label("Próg buforowania torrenta (Procent) [np. 5.0]:")
+                    yield Label(tr("set_buf_threshold"))
                     yield Input(id="buffering-threshold-input")
 
-                    yield Label("Automatyczne limity seedowania:")
+                    yield Label(tr("set_seeding_limits"))
                     seeding_limit_options = [
-                        ("Wyłączone (Seeding bez limitu)", "false"),
-                        ("Włączone (Zgodnie z limitami poniżej)", "true")
+                        (tr("opt_seed_unlimited"), "false"),
+                        (tr("opt_seed_limited"), "true"),
                     ]
                     yield Select(seeding_limit_options, id="seeding-limits-select", allow_blank=False)
-                    
-                    yield Label("Maksymalny współczynnik (Ratio) [np. 1.0]:")
+
+                    yield Label(tr("set_ratio_limit"))
                     yield Input(id="ratio-limit-input")
-                    
-                    yield Label("Maksymalny czas seedowania (Godziny) [np. 168]:")
+
+                    yield Label(tr("set_time_limit"))
                     yield Input(id="time-limit-input")
-                    
-                    yield Label("Akcja po przekroczeniu limitu:")
+
+                    yield Label(tr("set_seed_action"))
                     action_options = [
-                        ("Zatrzymaj seedowanie (Pauza)", "stop"),
-                        ("Usuń torrent i pobrane pliki", "delete")
+                        (tr("opt_seed_stop"), "stop"),
+                        (tr("opt_seed_delete"), "delete"),
                     ]
                     yield Select(action_options, id="seeding-action-select", allow_blank=False)
-            
+
+                with Vertical(id="pane-updates"):
+                    yield Label(tr("set_current_version", version=__version__))
+
+                    yield Label(tr("set_update_check"))
+                    yield Select(
+                        [(tr("opt_enabled"), "true"), (tr("opt_disabled"), "false")],
+                        id="update-check-select",
+                        allow_blank=False,
+                    )
+
+                    yield Label("", id="settings-update-status")
+                    with Horizontal(id="settings-update-actions"):
+                        yield Button(tr("btn_check_updates"), variant="primary", id="check-updates-btn")
+                        yield Button(tr("btn_install_update"), variant="success", id="settings-install-update-btn")
+
             with Horizontal(id="settings-buttons"):
-                yield Button("Zapisz", variant="success", id="save-btn")
-                yield Button("Anuluj", variant="error", id="cancel-btn")
+                yield Button(tr("btn_save"), variant="success", id="save-btn")
+                yield Button(tr("btn_cancel"), variant="error", id="cancel-btn")
         yield Footer(show_command_palette=False)
 
     def on_tabs_tab_activated(self, event: Tabs.TabActivated) -> None:
@@ -171,74 +199,104 @@ class SettingsScreen(Screen):
         self.query_one("#pane-paths").display = (active_tab_id == "tab-paths")
         self.query_one("#pane-torrents").display = (active_tab_id == "tab-torrents")
         self.query_one("#pane-discord").display = (active_tab_id == "tab-discord")
+        self.query_one("#pane-updates").display = (active_tab_id == "tab-updates")
 
     def on_mount(self) -> None:
+        update_binding_descriptions(self, {"app.pop_screen": "bind_back"})
+        ui_lang_val = get_ui_lang()
+
         lang_val = settings.getString("providers.lang")
-        if not lang_val: lang_val = "Polish+English"
-        
+        if not lang_val:
+            lang_val = "Polish+English"
+
         poster_val = settings.getString("tui.poster.type")
-        if not poster_val: poster_val = "auto"
+        if not poster_val:
+            poster_val = "auto"
 
         theme_val = settings.getString("tui.theme")
-        if not theme_val: theme_val = "textual-dark"
-        
+        if not theme_val:
+            theme_val = "textual-dark"
+
         adv_val = settings.getString("tui.advanced_mode")
-        if not adv_val: adv_val = "false"
+        if not adv_val:
+            adv_val = "false"
 
         menu_type_val = settings.getString("tui.menu_type")
-        if not menu_type_val: menu_type_val = "sidebar"
+        if not menu_type_val:
+            menu_type_val = "sidebar"
 
         anime_title_lang = settings.getString("tui.anime_title_lang")
-        if not anime_title_lang: anime_title_lang = "romaji"
+        if not anime_title_lang:
+            anime_title_lang = "romaji"
 
         discord_rpc_enabled = settings.getString("tui.discord_rpc_enabled")
-        if not discord_rpc_enabled: discord_rpc_enabled = "true"
+        if not discord_rpc_enabled:
+            discord_rpc_enabled = "true"
 
         discord_client_id = settings.getString("tui.discord_client_id")
-        if not discord_client_id: discord_client_id = "1517667151920496821"
+        if not discord_client_id:
+            discord_client_id = "1517667151920496821"
 
         rpc_menu = settings.getString("tui.discord_show_menu")
-        if not rpc_menu: rpc_menu = "true"
+        if not rpc_menu:
+            rpc_menu = "true"
 
         rpc_scraping = settings.getString("tui.discord_show_scraping")
-        if not rpc_scraping: rpc_scraping = "true"
+        if not rpc_scraping:
+            rpc_scraping = "true"
 
         rpc_watching = settings.getString("tui.discord_show_watching")
-        if not rpc_watching: rpc_watching = "true"
+        if not rpc_watching:
+            rpc_watching = "true"
 
         rpc_time = settings.getString("tui.discord_show_time")
-        if not rpc_time: rpc_time = "true"
+        if not rpc_time:
+            rpc_time = "true"
 
         rpc_images = settings.getString("tui.discord_show_images")
-        if not rpc_images: rpc_images = "true"
-        
+        if not rpc_images:
+            rpc_images = "true"
+
         torrentio_url = settings.getString("torrentio.base_url")
-        if not torrentio_url: torrentio_url = "https://torrentio.strem.fun"
-        
+        if not torrentio_url:
+            torrentio_url = "https://torrentio.strem.fun"
+
         engine_val = settings.getString("torrent.engine")
-        if not engine_val: engine_val = "qbittorrent"
-        
+        if not engine_val:
+            engine_val = "qbittorrent"
+
         qb_url = settings.getString("qbittorrent.url")
-        if not qb_url: qb_url = "http://localhost:8080"
-        
+        if not qb_url:
+            qb_url = "http://localhost:8080"
+
         qb_username = settings.getString("qbittorrent.username")
         qb_password = settings.getString("qbittorrent.password")
 
         seeding_limits_enabled = settings.getString("torrent.seeding_limits_enabled")
-        if not seeding_limits_enabled: seeding_limits_enabled = "false"
+        if not seeding_limits_enabled:
+            seeding_limits_enabled = "false"
 
         ratio_limit = settings.getString("torrent.ratio_limit")
-        if not ratio_limit: ratio_limit = "1.0"
+        if not ratio_limit:
+            ratio_limit = "1.0"
 
         time_limit = settings.getString("torrent.seeding_time_limit")
-        if not time_limit: time_limit = "168"
+        if not time_limit:
+            time_limit = "168"
 
         action_on_limit = settings.getString("torrent.action_on_limit")
-        if not action_on_limit: action_on_limit = "stop"
+        if not action_on_limit:
+            action_on_limit = "stop"
 
         buffering_threshold = settings.getString("torrent.buffering_threshold")
-        if not buffering_threshold: buffering_threshold = "5.0"
-        
+        if not buffering_threshold:
+            buffering_threshold = "5.0"
+
+        update_check_val = settings.getString("tui.update_check_enabled")
+        if not update_check_val:
+            update_check_val = "true"
+
+        self.query_one("#ui-lang-select", Select).value = ui_lang_val
         self.query_one("#lang-select", Select).value = lang_val
         self.query_one("#movie-path", Input).value = settings.getString("movie.download.path")
         self.query_one("#tv-path", Input).value = settings.getString("tv.download.path")
@@ -254,8 +312,7 @@ class SettingsScreen(Screen):
         self.query_one("#rpc-watching-select", Select).value = rpc_watching
         self.query_one("#rpc-time-select", Select).value = rpc_time
         self.query_one("#rpc-images-select", Select).value = rpc_images
-        self.query_one("#rpc-client-id", Input).value = discord_client_id
-        
+
         self.query_one("#torrentio-url", Input).value = torrentio_url
         self.query_one("#engine-select", Select).value = engine_val
         self.query_one("#qb-url", Input).value = qb_url
@@ -267,11 +324,43 @@ class SettingsScreen(Screen):
         self.query_one("#time-limit-input", Input).value = time_limit
         self.query_one("#seeding-action-select", Select).value = action_on_limit
         self.query_one("#buffering-threshold-input", Input).value = buffering_threshold
+        self.query_one("#update-check-select", Select).value = update_check_val
 
+        self._refresh_update_pane_status()
         self.update_panes("tab-general")
 
+    def _refresh_update_pane_status(self) -> None:
+        status_label = self.query_one("#settings-update-status", Label)
+        install_btn = self.query_one("#settings-install-update-btn", Button)
+        if getattr(self.app, "update_installed", False):
+            status_label.update(tr("update_installed"))
+            install_btn.display = False
+        elif getattr(self.app, "available_update", None):
+            status_label.update(tr("update_available", label=self.app.available_update.label))
+            install_btn.display = True
+            install_btn.disabled = False
+        else:
+            status_label.update(tr("update_up_to_date"))
+            install_btn.display = False
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "save-btn":
+        if event.button.id == "check-updates-btn":
+            check_btn = self.query_one("#check-updates-btn", Button)
+            status_label = self.query_one("#settings-update-status", Label)
+            check_btn.disabled = True
+            status_label.update(tr("update_checking"))
+            self._run_check_updates()
+        elif event.button.id == "settings-install-update-btn":
+            install_btn = self.query_one("#settings-install-update-btn", Button)
+            check_btn = self.query_one("#check-updates-btn", Button)
+            status_label = self.query_one("#settings-update-status", Label)
+            install_btn.disabled = True
+            check_btn.disabled = True
+            install_btn.label = tr("btn_installing")
+            status_label.update(tr("update_installing"))
+            self._run_install_update()
+        elif event.button.id == "save-btn":
+            ui_lang_val = self.query_one("#ui-lang-select", Select).value
             lang_val = self.query_one("#lang-select", Select).value
             movie_path = self.query_one("#movie-path", Input).value
             tv_path = self.query_one("#tv-path", Input).value
@@ -289,7 +378,7 @@ class SettingsScreen(Screen):
             rpc_watching = self.query_one("#rpc-watching-select", Select).value
             rpc_time = self.query_one("#rpc-time-select", Select).value
             rpc_images = self.query_one("#rpc-images-select", Select).value
-            
+
             torrentio_url = self.query_one("#torrentio-url", Input).value
             engine_val = self.query_one("#engine-select", Select).value
             qb_url = self.query_one("#qb-url", Input).value
@@ -301,6 +390,7 @@ class SettingsScreen(Screen):
             time_limit = self.query_one("#time-limit-input", Input).value
             action_on_limit = self.query_one("#seeding-action-select", Select).value
             buffering_threshold = self.query_one("#buffering-threshold-input", Input).value
+            update_check_val = self.query_one("#update-check-select", Select).value
 
             # Validate input values
             try:
@@ -319,7 +409,9 @@ class SettingsScreen(Screen):
                     buffering_threshold = "1.0"
             except ValueError:
                 buffering_threshold = "1.0"
-            
+
+            settings.set("tui.ui_lang", ui_lang_val)
+            settings.set("tui.update_check_enabled", update_check_val)
             settings.set("providers.lang", lang_val)
             settings.set("movie.download.path", movie_path)
             settings.set("tv.download.path", tv_path)
@@ -338,7 +430,7 @@ class SettingsScreen(Screen):
 
             if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
                 self.app.discord_rpc.update_config(rpc_enabled == "true", rpc_client_id)
-            
+
             settings.set("torrentio.base_url", torrentio_url)
             settings.set("torrent.engine", engine_val)
             settings.set("qbittorrent.url", qb_url)
@@ -350,14 +442,65 @@ class SettingsScreen(Screen):
             settings.set("torrent.seeding_time_limit", time_limit)
             settings.set("torrent.action_on_limit", action_on_limit)
             settings.set("torrent.buffering_threshold", buffering_threshold)
-            
-            # Re-run setup to re-configure enabled providers
+
+            # Re-run setup to re-configure enabled providers and bindings
             self.app.setup_settings()
-            
+            update_binding_descriptions(self.app, {"quit": "bind_quit", "command_palette": "bind_menu"})
+
             # Apply theme immediately
             self.app.theme = theme_val
-            
-            self.notify("Zapisano ustawienia", severity="information")
+
+            self.notify(tr("settings_saved"), severity="information")
             self.app.pop_screen()
         elif event.button.id == "cancel-btn":
             self.app.pop_screen()
+
+    @work(thread=True)
+    def _run_check_updates(self) -> None:
+        from tui.updater import check_for_updates
+
+        info = check_for_updates()
+
+        def _done():
+            try:
+                check_btn = self.query_one("#check-updates-btn", Button)
+                check_btn.disabled = False
+                if info:
+                    self.app.available_update = info
+                    self.app.update_dismissed = False
+                else:
+                    self.app.available_update = None
+                self._refresh_update_pane_status()
+            except Exception:
+                pass
+
+        self.app.call_from_thread(_done)
+
+    @work(thread=True)
+    def _run_install_update(self) -> None:
+        from tui.updater import install_update
+
+        ok, msg = install_update(getattr(self.app, "available_update", None))
+
+        def _done():
+            try:
+                check_btn = self.query_one("#check-updates-btn", Button)
+                install_btn = self.query_one("#settings-install-update-btn", Button)
+                status_label = self.query_one("#settings-update-status", Label)
+                check_btn.disabled = False
+                if ok:
+                    self.app.update_installed = True
+                    install_btn.display = False
+                    installed_msg = tr("update_installed")
+                    status_label.update(installed_msg)
+                    self.notify(installed_msg, severity="information")
+                else:
+                    install_btn.disabled = False
+                    install_btn.label = tr("btn_retry")
+                    err_msg = tr("update_failed", error=msg)
+                    status_label.update(err_msg)
+                    self.notify(err_msg, severity="error")
+            except Exception:
+                pass
+
+        self.app.call_from_thread(_done)

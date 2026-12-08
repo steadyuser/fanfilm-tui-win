@@ -3,21 +3,23 @@ from textual import work
 from textual.app import ComposeResult
 from textual.widgets import Label, DataTable
 
+from tui.i18n import tr, update_binding_descriptions
 from tui.screens.base import BaseScreen
 
 class SeasonScreen(BaseScreen):
-    BINDINGS = [("escape", "app.pop_screen", "Powrót")]
+    BINDINGS = [("escape", "app.pop_screen", "Back")]
 
     def __init__(self, tvshow):
         super().__init__()
         self.tvshow = tvshow
 
     def compose_left(self) -> ComposeResult:
-        yield Label(f"Sezony: {self.tvshow.title}", classes="title-label")
+        yield Label(tr("seasons_title", title=self.tvshow.title), classes="title-label")
         yield DataTable(id="season-table", cursor_type="row")
 
     def on_mount(self) -> None:
         super().on_mount()
+        update_binding_descriptions(self, {"app.pop_screen": "bind_back"})
         self.query_one("#meta-panel").update_meta(self.tvshow)
         self.load_seasons()
 
@@ -35,14 +37,14 @@ class SeasonScreen(BaseScreen):
             self.app.call_from_thread(self.load_failed, str(e))
 
     def load_failed(self, error_msg):
-        self.notify(f"Błąd ładowania: {error_msg}", severity="error")
+        self.notify(tr("load_error", error=error_msg), severity="error")
 
     def show_seasons(self, seasons):
         self.seasons = seasons
         table = self.query_one(DataTable)
-        table.add_column("Sezon")
+        table.add_column(tr("col_season"))
         for i, s in enumerate(seasons):
-            table.add_row(f"Sezon {s.season}", key=str(i))
+            table.add_row(f"{tr('col_season')} {s.season}", key=str(i))
         table.focus()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:

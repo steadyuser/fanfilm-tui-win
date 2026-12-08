@@ -39,11 +39,12 @@ class YesNoScreen(ModalScreen[bool]):
         self.question = question
 
     def compose(self) -> ComposeResult:
+        from tui.i18n import tr
         with Vertical(id="dialog"):
             yield Label(self.question, id="question")
             with Horizontal(id="buttons"):
-                yield Button("Tak", variant="success", id="yes")
-                yield Button("Nie", variant="error", id="no")
+                yield Button(tr("btn_yes"), variant="success", id="yes")
+                yield Button(tr("btn_no"), variant="error", id="no")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "yes":

@@ -4,6 +4,7 @@ from textual.containers import Vertical
 from textual.widgets import Static
 
 from tui.helpers import get_truncated_plot, PosterRenderable, sanitize_title
+from tui.i18n import tr
 from lib.ff.settings import settings
 
 class MetaPanel(Vertical):
@@ -14,12 +15,12 @@ class MetaPanel(Vertical):
             child.remove()
 
         if item is None:
-            self.query_one("#details", Static).update("Wybierz pozycję z listy...")
+            self.query_one("#details", Static).update(tr("select_item"))
             return
 
         if isinstance(item, dict):
-            name = item.get('name', 'Gatunek')
-            details = f"[bold cyan]Gatunek:[/bold cyan] {name}\n\n[dim]Wybierz ten gatunek, aby wyświetlić powiązane pozycje.[/dim]"
+            name = item.get('name', tr("col_genre"))
+            details = f"[bold cyan]{tr('label_genre')}[/bold cyan] {name}\n\n[dim]{tr('genre_hint')}[/dim]"
             self.query_one("#details", Static).update(details)
             return
 
@@ -27,15 +28,15 @@ class MetaPanel(Vertical):
         title = sanitize_title(item.title)
         year = item.year or vtag.getYear() or "????"
         rating = f"{vtag.getRating():.1f}/10" if vtag.getRating() else "N/A"
-        genre = "Nieznany"
+        genre = tr("unknown")
         if hasattr(self.screen, "get_genre_string"):
             genre = self.screen.get_genre_string(item)
-        plot = get_truncated_plot(vtag.getPlot() or "Brak opisu.")
+        plot = get_truncated_plot(vtag.getPlot() or tr("no_description"))
         
-        details = f"[bold cyan]Tytuł:[/bold cyan] {title}\n"
-        details += f"[bold cyan]Rok:[/bold cyan] {year}\n"
-        details += f"[bold cyan]Ocena:[/bold cyan] {rating}\n"
-        details += f"[bold cyan]Gatunek:[/bold cyan] {genre}\n\n[dim]{plot}[/dim]"
+        details = f"[bold cyan]{tr('label_title')}[/bold cyan] {title}\n"
+        details += f"[bold cyan]{tr('label_year')}[/bold cyan] {year}\n"
+        details += f"[bold cyan]{tr('label_rating')}[/bold cyan] {rating}\n"
+        details += f"[bold cyan]{tr('label_genre')}[/bold cyan] {genre}\n\n[dim]{plot}[/dim]"
         
         self.query_one("#details", Static).update(details)
         
@@ -92,7 +93,7 @@ class MetaPanel(Vertical):
                 widget = Static(PosterRenderable(url), id="poster")
                 self.app.call_from_thread(self._mount_widget, widget)
             except Exception as e2:
-                widget = Static(f"[red]Błąd: {e}[/red]", id="poster")
+                widget = Static(f"[red]{tr('error_prefix')}: {e}[/red]", id="poster")
                 self.app.call_from_thread(self._mount_widget, widget)
 
     def _mount_widget(self, widget) -> None:
@@ -103,6 +104,6 @@ class MetaPanel(Vertical):
         container.mount(widget)
 
     def compose(self) -> ComposeResult:
-        yield Static("Wybierz pozycję z listy...", id="details")
+        yield Static(tr("select_item"), id="details")
         with Vertical(id="poster-container"):
             pass

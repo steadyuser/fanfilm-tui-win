@@ -9,11 +9,12 @@ from textual.screen import Screen
 from textual.widgets import Label, ProgressBar, Footer
 
 from tui.helpers import play_in_mpv
+from tui.i18n import tr, update_binding_descriptions
 from lib.ff.settings import settings
 
 class StreamScreen(Screen):
     BINDINGS = [
-        ("escape", "cancel_streaming", "Anuluj")
+        ("escape", "cancel_streaming", "Cancel")
     ]
 
     def __init__(self, source):
@@ -24,11 +25,12 @@ class StreamScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="scraping-pane"):
-            yield Label("Rozwiązywanie linku...", id="stream-status")
+            yield Label(tr("stream_resolving_init"), id="stream-status")
             yield ProgressBar(total=100, id="stream-bar")
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
+        update_binding_descriptions(self, {"cancel_streaming": "btn_cancel"})
         self.query_one(ProgressBar).progress = 5
         self.progress_timer = self.set_interval(0.2, self.tick_progress)
         self.start_streaming()
@@ -55,12 +57,12 @@ class StreamScreen(Screen):
         try:
             from tui.external_tools import find_tool
             if not find_tool("mpv"):
-                self.app.call_from_thread(self.notify, "Brak odtwarzacza 'mpv' w systemie. Zainstaluj go, aby korzystać ze streamingu.", severity="error")
+                self.app.call_from_thread(self.notify, tr("stream_no_mpv"), severity="error")
                 self.app.call_from_thread(self.app.pop_screen)
                 return
 
             from lib.ff.sources import sources
-            self.app.call_from_thread(self.update_status, "Rozwiązywanie linku do streamingu...")
+            self.app.call_from_thread(self.update_status, tr("stream_resolving"))
             sf = sources()
             sf.getConstants(ffitem=self.source.ffitem)
             resolved = sf.resolve_source(self.source)
@@ -82,7 +84,7 @@ class StreamScreen(Screen):
                     # WebTorrent fallback
                     if self.progress_timer:
                         self.progress_timer.stop()
-                    self.app.call_from_thread(self.update_status, "Uruchamianie WebTorrent...")
+                    self.app.call_from_thread(self.update_status, tr("stream_webtorrent"))
                     cmd = ["npx", "-y", "webtorrent-cli", resolved, "-s", str(file_idx), "--mpv"]
                     
                     def run_webtorrent():
@@ -91,7 +93,7 @@ class StreamScreen(Screen):
                             with self.app.suspend():
                                 subprocess.run(cmd)
                         except Exception as e:
-                            self.app.call_from_thread(self.notify, f"Błąd WebTorrent: {e}", severity="error")
+                            self.app.call_from_thread(self.notify, tr("stream_webtorrent_err", error=e), severity="error")
                         finally:
                             self.app.call_from_thread(self.app.pop_screen)
                     
@@ -99,7 +101,7 @@ class StreamScreen(Screen):
                     return
                 else:
                     # qBittorrent engine (auto-starts headless no-GUI instance if needed)
-                    self.app.call_from_thread(self.update_status, "Łączenie z qBittorrent (tryb bez GUI)...")
+                    self.app.call_from_thread(self.update_status, tr("stream_qb_connecting"))
                     from tui.qbittorrent import ensure_qbittorrent_client
                     url = settings.getString("qbittorrent.url") or "http://localhost:8080"
                     username = settings.getString("qbittorrent.username")
@@ -109,11 +111,11 @@ class StreamScreen(Screen):
                     client = ensure_qbittorrent_client(url, username, password, download_dir=download_dir)
                     if not client.login():
                         if getattr(client, "last_error", None) == "IP_BANNED":
-                            msg = "Błąd: Twój adres IP został zbanowany w qBittorrent (zbyt wiele nieudanych logowań). Zrestartuj go, aby odblokować IP."
+                            msg = tr("stream_qb_banned")
                         elif getattr(client, "last_error", None) == "WRONG_CREDENTIALS":
-                            msg = "Błąd: Błędne hasło lub użytkownik w qBittorrent WebUI. Sprawdź Ustawienia."
+                            msg = tr("stream_qb_auth")
                         else:
-                            msg = "Błąd: Nie można uruchomić lub połączyć się z qBittorrent WebUI. Sprawdź instalację/Ustawienia."
+                            msg = tr("stream_qb_conn_err")
                         self.app.call_from_thread(self.notify, msg, severity="error")
                         self.app.call_from_thread(self.app.pop_screen)
                         return
@@ -121,10 +123,10 @@ class StreamScreen(Screen):
                     if self.cancelled:
                         return
                     
-                    self.app.call_from_thread(self.update_status, "Dodawanie torrenta do pobierania...")
+                    self.app.call_from_thread(self.update_status, tr("stream_qb_adding"))
                     info_hash = client.add_torrent(resolved)
                     if not info_hash:
-                        self.app.call_from_thread(self.notify, "Błąd: Nie udało się dodać torrenta.", severity="error")
+                        self.app.call_from_thread(self.notify, tr("stream_qb_add_err"), severity="error")
                         self.app.call_from_thread(self.app.pop_screen)
                         return
                         
@@ -144,11 +146,11 @@ class StreamScreen(Screen):
                                 metadata_resolved = True
                                 break
                         seeds = info.get('num_seeds', 0) if info else 0
-                        self.app.call_from_thread(self.update_status, f"Pobieranie metadanych torrenta... (Seedy: {seeds})")
+                        self.app.call_from_thread(self.update_status, tr("stream_qb_meta", seeds=seeds))
                         time.sleep(1)
                         
                     if not metadata_resolved:
-                        self.app.call_from_thread(self.notify, "Błąd: Nie udało się pobrać metadanych torrenta.", severity="error")
+                        self.app.call_from_thread(self.notify, tr("stream_qb_meta_err"), severity="error")
                         client.delete_torrent(info_hash, delete_files=True)
                         self.app.call_from_thread(self.app.pop_screen)
                         return
@@ -196,7 +198,7 @@ class StreamScreen(Screen):
                         speed = info.get('dlspeed', 0) / (1024 * 1024) # MB/s
                         progress_pct = int(progress * 100)
                         
-                        status = f"Buforowanie torrenta: {progress_pct}% | Seedy: {seeds} | Prędkość: {speed:.2f} MB/s"
+                        status = tr("stream_qb_buffering", pct=progress_pct, seeds=seeds, speed=speed)
                         self.app.call_from_thread(self.update_status, status)
                         self.app.call_from_thread(self.update_progress, progress_pct)
                         
@@ -214,7 +216,7 @@ class StreamScreen(Screen):
                 self.progress_timer.stop()
                 
             if resolved:
-                self.app.call_from_thread(self.update_status, "Uruchamianie odtwarzacza MPV...")
+                self.app.call_from_thread(self.update_status, tr("stream_starting_mpv"))
                 ffitem = self.source.ffitem
                 if ffitem.ref.is_episode:
                     title = f"{ffitem.vtag.getTvShowTitle() or ffitem.title} - S{ffitem.season:02d}E{ffitem.episode:02d}"
@@ -305,7 +307,7 @@ class StreamScreen(Screen):
                                                 state_val = ep_text
                                                 details_val = show_title
                                             else:
-                                                state_val = "Ogląda"
+                                                state_val = tr("rpc_watching")
                                                 details_val = ffitem.title
 
                                             poster_url = None
@@ -330,7 +332,7 @@ class StreamScreen(Screen):
                                 state_val = ep_text
                                 details_val = show_title
                             else:
-                                state_val = "Ogląda"
+                                state_val = tr("rpc_watching")
                                 details_val = ffitem.title
                             poster_url = None
                             if hasattr(ffitem, 'getArt'):
@@ -349,7 +351,7 @@ class StreamScreen(Screen):
                                 try: os.unlink(socket_path)
                                 except: pass
                             if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                                self.app.discord_rpc.set_status("Przegląda menu", "Strona główna")
+                                self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_home"))
 
                         percent_watched = playback_state["percent"]
                         seconds_watched = playback_state["time"]
@@ -385,7 +387,10 @@ class StreamScreen(Screen):
                                         
                                 from tui.screens.yesno import YesNoScreen
                                 title = next_item.vtag.getTvShowTitle() or next_item.title
-                                self.app.push_screen(YesNoScreen(f"Odtworzyć następny odcinek?\n{title} S{next_item.season:02d}E{next_item.episode:02d}"), handle_yesno)
+                                self.app.push_screen(
+                                    YesNoScreen(tr("stream_next_episode", title=title, season=next_item.season, episode=next_item.episode)),
+                                    handle_yesno,
+                                )
                             else:
                                 self.app.pop_screen()
                         else:
@@ -393,12 +398,12 @@ class StreamScreen(Screen):
 
                     self.app.call_from_thread(run_mpv)
             else:
-                self.app.call_from_thread(self.notify, "Nie udało się rozwiązać linku.", severity="error")
+                self.app.call_from_thread(self.notify, tr("stream_resolve_failed"), severity="error")
                 self.app.call_from_thread(self.app.pop_screen)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
-            self.app.call_from_thread(self.notify, f"Błąd podczas uruchamiania streamingu: {e}", severity="error")
+            self.app.call_from_thread(self.notify, tr("stream_error", error=e), severity="error")
             self.app.call_from_thread(self.app.pop_screen)
 
     def update_status(self, text):

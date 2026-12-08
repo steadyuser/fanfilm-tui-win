@@ -3,6 +3,7 @@ from textual import work
 from textual.app import App
 from textual.command import Provider, Hit, DiscoveryHit, CommandPalette
 
+# pyrefly: ignore[missing-import]
 from lib.ff.settings import settings
 from tui.screens.home import HomeScreen
 
@@ -55,7 +56,7 @@ class FanFilmApp(App):
         margin-top: 1;
         padding-right: 1;
     }
-    #pane-general, #pane-paths, #pane-torrents, #pane-discord {
+    #pane-general, #pane-paths, #pane-torrents, #pane-discord, #pane-updates {
         height: auto;
     }
     #settings-buttons {
@@ -126,57 +127,64 @@ class FanFilmApp(App):
 
     COMMANDS = {FanFilmCommands}
     BINDINGS = [
-        ("q", "quit", "Wyjście"),
+        ("q", "quit", "Quit"),
         ("ctrl+p", "command_palette", "Menu"),
     ]
 
     def get_menu_items(self):
+        from tui.i18n import tr
         is_anime = getattr(self, "anime_mode", False)
-        
+
         items = [
-            {"id": "menu-trending", "label": "\uf015 Start", "action": self.action_goto_trending},
+            {"id": "menu-trending", "label": tr("menu_start"), "action": self.action_goto_trending},
             None,
-            {"id": "menu-popular", "label": "\U000f0422 Popularne", "action": self.action_goto_popular},
+            {"id": "menu-popular", "label": tr("menu_popular"), "action": self.action_goto_popular},
             None,
-            {"id": "menu-top-rated", "label": "\uf005 Najlepsze", "action": self.action_goto_top_rated},
+            {"id": "menu-top-rated", "label": tr("menu_top_rated"), "action": self.action_goto_top_rated},
             None,
         ]
-        
+
         if is_anime:
             items.extend([
-                {"id": "menu-seasonal", "label": "\uf073 Sezonowe", "action": self.action_goto_seasonal},
+                {"id": "menu-seasonal", "label": tr("menu_seasonal"), "action": self.action_goto_seasonal},
                 None,
             ])
-            
+
         items.extend([
-            {"id": "menu-genres", "label": "\U000f040d Gatunki", "action": self.action_goto_genres},
+            {"id": "menu-genres", "label": tr("menu_genres"), "action": self.action_goto_genres},
             None,
-            {"id": "menu-progress", "label": "\uf252 W toku", "action": self.action_goto_progress},
+            {"id": "menu-progress", "label": tr("menu_progress"), "action": self.action_goto_progress},
             None,
-            {"id": "menu-search", "label": "\uf002 Szukaj", "action": self.action_goto_search},
+            {"id": "menu-search", "label": tr("menu_search"), "action": self.action_goto_search},
             None,
         ])
-        
+
         if is_anime:
             items.extend([
-                {"id": "menu-toggle-mode", "label": "🎬 Tryb: Normalny", "action": self.action_toggle_anime_mode},
+                {"id": "menu-toggle-mode", "label": tr("menu_mode_normal"), "action": self.action_toggle_anime_mode},
                 None,
             ])
         else:
             items.extend([
-                {"id": "menu-toggle-mode", "label": "🌸 Tryb: Anime", "action": self.action_toggle_anime_mode},
+                {"id": "menu-toggle-mode", "label": tr("menu_mode_anime"), "action": self.action_toggle_anime_mode},
                 None,
             ])
-            
+
         items.extend([
-            {"id": "menu-settings", "label": "\uf013 Ustawienia", "action": self.action_goto_settings},
+            {"id": "menu-settings", "label": tr("menu_settings"), "action": self.action_goto_settings},
             None,
-            {"id": "menu-quit", "label": "\uf011 Wyjście", "action": self.action_quit},
+            {"id": "menu-quit", "label": tr("menu_quit"), "action": self.action_quit},
         ])
-        
+
         return items
 
     def setup_settings(self):
+        from tui.i18n import apply_locale_from_ui_lang
+        if not settings.getString("tui.ui_lang"):
+            settings.set("tui.ui_lang", "en")
+        apply_locale_from_ui_lang()
+        if not settings.getString("tui.update_check_enabled"):
+            settings.set("tui.update_check_enabled", "true")
         if not settings.getString("tui.theme"):
             settings.set("tui.theme", "textual-dark")
         if not settings.getString("tui.poster.type"):
@@ -295,6 +303,8 @@ class FanFilmApp(App):
         self.cf_server.start()
         
         self.setup_settings()
+        from tui.i18n import update_binding_descriptions
+        update_binding_descriptions(self, {"quit": "bind_quit", "command_palette": "bind_menu"})
         
         # Load theme from settings
         theme_val = settings.getString("tui.theme")
@@ -315,6 +325,8 @@ class FanFilmApp(App):
     @work(thread=True)
     def check_for_updates_worker(self):
         try:
+            if settings.getString("tui.update_check_enabled") == "false":
+                return
             from tui.updater import check_for_updates
             info = check_for_updates()
             if not info:

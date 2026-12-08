@@ -3,10 +3,11 @@ from textual import work
 from textual.app import ComposeResult
 from textual.widgets import Label, DataTable
 
+from tui.i18n import tr, update_binding_descriptions
 from tui.screens.base import BaseScreen
 
 class EpisodeScreen(BaseScreen):
-    BINDINGS = [("escape", "app.pop_screen", "Powrót")]
+    BINDINGS = [("escape", "app.pop_screen", "Back")]
 
     def __init__(self, tvshow, season):
         super().__init__()
@@ -14,14 +15,15 @@ class EpisodeScreen(BaseScreen):
         self.season = season
 
     def compose_left(self) -> ComposeResult:
-        title_label = f"Odcinki - Sezon {self.season.season}"
+        title_label = tr("episodes_season", season=self.season.season)
         if getattr(self.tvshow, 'is_anilist', False):
-            title_label = "Lista odcinków Anime"
+            title_label = tr("episodes_anime")
         yield Label(title_label, classes="title-label")
         yield DataTable(id="episode-table", cursor_type="row")
 
     def on_mount(self) -> None:
         super().on_mount()
+        update_binding_descriptions(self, {"app.pop_screen": "bind_back"})
         self.query_one("#meta-panel").update_meta(self.tvshow)
         self.load_episodes()
 
@@ -46,16 +48,16 @@ class EpisodeScreen(BaseScreen):
             self.app.call_from_thread(self.load_failed, str(e))
 
     def load_failed(self, error_msg):
-        self.notify(f"Błąd ładowania: {error_msg}", severity="error")
+        self.notify(tr("load_error", error=error_msg), severity="error")
 
     def show_episodes(self, episodes):
         self.episodes = episodes
         table = self.query_one(DataTable)
-        table.add_column("Odcinek")
-        all_text = "[ POBIERZ CAŁĄ SERIĘ ]" if getattr(self.tvshow, 'is_anilist', False) else "[ POBIERZ CAŁY SEZON ]"
+        table.add_column(tr("col_episode"))
+        all_text = tr("download_full_series") if getattr(self.tvshow, 'is_anilist', False) else tr("download_full_season")
         table.add_row(all_text, key="ALL")
         for i, e in enumerate(episodes):
-            display_text = e.label if getattr(self.tvshow, 'is_anilist', False) else f"Odcinek {e.episode}: {e.title}"
+            display_text = e.label if getattr(self.tvshow, 'is_anilist', False) else tr("episode_row", ep=e.episode, title=e.title)
             table.add_row(display_text, key=str(i))
         table.focus()
 

@@ -9,21 +9,22 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, DataTable, Label, Static, Tabs, Tab
 
+from tui.i18n import tr, update_binding_descriptions
 from tui.screens.stream import StreamScreen
 from tui.screens.download import DownloadScreen
 
 
 class SourceSelectScreen(Screen):
     BINDINGS = [
-        ("escape", "app.pop_screen", "Powrót"),
-        ("enter", "stream_source", "Streamuj (MPV)"),
-        ("d", "download_source", "Pobierz"),
-        ("t", "filter_torrents", "Zakładka: Torrenty"),
-        ("w", "filter_web", "Zakładka: Webowe"),
-        ("a", "filter_all", "Zakładka: Wszystko"),
-        ("q", "cycle_quality", "Jakość"),
-        ("l", "cycle_lang", "Język"),
-        ("o", "cycle_sort", "Sortowanie"),
+        ("escape", "app.pop_screen", "Back"),
+        ("enter", "stream_source", "Stream (MPV)"),
+        ("d", "download_source", "Download"),
+        ("t", "filter_torrents", "Tab: Torrents"),
+        ("w", "filter_web", "Tab: Web"),
+        ("a", "filter_all", "Tab: All"),
+        ("q", "cycle_quality", "Quality"),
+        ("l", "cycle_lang", "Language"),
+        ("o", "cycle_sort", "Sort"),
     ]
 
     DEFAULT_CSS = """
@@ -127,36 +128,36 @@ class SourceSelectScreen(Screen):
     def compose(self) -> ComposeResult:
         yield Label("", id="sources-header")
         yield Tabs(
-            Tab("Wszystko", id="tab-all"),
-            Tab("Torrenty (P2P)", id="tab-torrents"),
-            Tab("Webowe / Direct", id="tab-web"),
+            Tab(tr("tab_all"), id="tab-all"),
+            Tab(tr("tab_torrents"), id="tab-torrents"),
+            Tab(tr("tab_web"), id="tab-web"),
         )
         with Horizontal(id="sources-split"):
             with Vertical(id="sources-left"):
                 yield DataTable(id="sources-table", cursor_type="row")
             with Vertical(id="sources-right"):
-                yield Label("Szczegóły źródła", classes="detail-title")
-                yield Label("Nazwa pliku / Opis:", classes="detail-label")
+                yield Label(tr("detail_title"), classes="detail-title")
+                yield Label(tr("detail_filename_label"), classes="detail-label")
                 with VerticalScroll(id="detail-filename-container"):
                     yield Label("", id="detail-filename")
-                yield Label("Jakość:", classes="detail-label")
+                yield Label(tr("detail_quality_label"), classes="detail-label")
                 yield Label("", id="detail-quality", classes="detail-val")
-                yield Label("Język:", classes="detail-label")
+                yield Label(tr("detail_lang_label"), classes="detail-label")
                 yield Label("", id="detail-language", classes="detail-val")
-                yield Label("Dostawca:", classes="detail-label")
+                yield Label(tr("detail_provider_label"), classes="detail-label")
                 yield Label("", id="detail-provider", classes="detail-val")
-                yield Label("Hosting / Protokół:", classes="detail-label")
+                yield Label(tr("detail_hosting_label"), classes="detail-label")
                 yield Label("", id="detail-hosting", classes="detail-val")
-                yield Label("Inne informacje:", classes="detail-label")
+                yield Label(tr("detail_info_label"), classes="detail-label")
                 yield Label("", id="detail-info", classes="detail-val")
         yield Footer(show_command_palette=False)
 
     def format_media_title(self) -> str:
         if not self.sources_list:
-            return "Wybór źródła"
+            return tr("source_select_title")
         ffitem = self.sources_list[0].ffitem
         if not ffitem:
-            return "Wybór źródła"
+            return tr("source_select_title")
         
         if ffitem.show_item:
             title = ffitem.show_item.title or ffitem.show_item.label
@@ -173,36 +174,57 @@ class SourceSelectScreen(Screen):
         header = self.query_one("#sources-header", Label)
         
         type_str = {
-            "all": "Wszystko",
-            "torrents": "Tylko Torrenty",
-            "web": "Tylko Webowe"
+            "all": tr("filter_type_all"),
+            "torrents": tr("filter_type_torrents"),
+            "web": tr("filter_type_web"),
         }[self.active_type_filter]
         
         qual_str = self.active_quality_filter.upper()
         
         lang_str = {
-            "all": "Wszystkie",
-            "pl": "Tylko PL",
-            "en": "Tylko EN"
+            "all": tr("filter_lang_all"),
+            "pl": tr("filter_lang_pl"),
+            "en": tr("filter_lang_en"),
         }[self.active_lang_filter]
         
         sort_str = {
-            "default": "Ocena",
-            "seeds": "Seedy",
-            "size": "Rozmiar"
+            "default": tr("sort_default"),
+            "seeds": tr("sort_seeds"),
+            "size": tr("sort_size"),
         }[self.active_sort]
         
         title_str = self.format_media_title()
         
         header.update(
-            f"🎬 [bold]{title_str}[/bold]  |  "
-            f"💾 Torrenty: [bold]{self.total_torrents}[/bold], Web: [bold]{self.total_web}[/bold]  |  "
-            f"🔍 Typ: [yellow]{type_str}[/yellow], Jakość: [yellow]{qual_str}[/yellow], Język: [yellow]{lang_str}[/yellow], Sort: [yellow]{sort_str}[/yellow]"
+            tr(
+                "sources_header",
+                title=title_str,
+                torrents=self.total_torrents,
+                web=self.total_web,
+                type_str=type_str,
+                qual_str=qual_str,
+                lang_str=lang_str,
+                sort_str=sort_str,
+            )
         )
 
     def on_mount(self) -> None:
+        update_binding_descriptions(
+            self,
+            {
+                "app.pop_screen": "bind_back",
+                "stream_source": "bind_stream_mpv",
+                "download_source": "bind_download",
+                "filter_torrents": "bind_tab_torrents",
+                "filter_web": "bind_tab_web",
+                "filter_all": "bind_tab_all",
+                "cycle_quality": "bind_quality",
+                "cycle_lang": "bind_lang",
+                "cycle_sort": "bind_sort",
+            },
+        )
         table = self.query_one("#sources-table", DataTable)
-        table.add_columns("Serwis / Typ", "Jakość", "Język", "Informacje")
+        table.add_columns(tr("col_provider_type"), tr("col_quality"), tr("col_lang"), tr("col_info"))
         
         # Hide sorting key binding on startup since the default active tab is "Wszystko"
         import dataclasses
@@ -308,7 +330,7 @@ class SourceSelectScreen(Screen):
 
     def update_details(self, source) -> None:
         if not source:
-            self.query_one("#detail-filename", Label).update("[italic]Brak wyników spełniających kryteria filtru.[/italic]")
+            self.query_one("#detail-filename", Label).update(tr("no_matching_sources"))
             self.query_one("#detail-quality", Label).update("")
             self.query_one("#detail-language", Label).update("")
             self.query_one("#detail-provider", Label).update("")
@@ -318,7 +340,7 @@ class SourceSelectScreen(Screen):
 
         filename = source.meta.get('filename', '')
         if not filename:
-            filename = source.meta.get('info', 'Brak nazwy pliku')
+            filename = source.meta.get('info', tr("no_filename"))
             
         quality = source.meta.get('quality', 'UNK')
         language = source.meta.get('language', 'EN').upper()

@@ -6,6 +6,7 @@ from textual.screen import Screen
 from textual.widgets import Label, ProgressBar
 
 from tui.helpers import rate_source
+from tui.i18n import tr
 from tui.trackers import TUIProgressDialog
 
 class ScrapingScreen(Screen):
@@ -18,9 +19,9 @@ class ScrapingScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="scraping-pane"):
-            yield Label(f"Szukanie źródeł: {self.item.title}", id="scrape-title")
+            yield Label(tr("scraping_title", title=self.item.title), id="scrape-title")
             yield ProgressBar(total=100, id="scrape-bar")
-            yield Label("Trwa przeszukiwanie...", id="scrape-stats")
+            yield Label(tr("scraping_progress_init"), id="scrape-stats")
             yield Label("", id="scrape-providers")
 
     def on_mount(self) -> None:
@@ -29,11 +30,11 @@ class ScrapingScreen(Screen):
         if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
             if self.item.ref.is_episode:
                 show_title = self.item.vtag.getTvShowTitle() or self.item.title
-                ep_text = f"Szuka: {self.item.title} - S{self.item.season:02d}E{self.item.episode:02d}"
+                ep_text = tr("rpc_scraping_ep", title=self.item.title, season=self.item.season, episode=self.item.episode)
                 state_val = ep_text
                 details_val = show_title
             else:
-                state_val = "Szuka źródeł"
+                state_val = tr("rpc_scraping")
                 details_val = self.item.title
             poster_url = None
             if hasattr(self.item, 'getArt'):
@@ -114,11 +115,11 @@ class ScrapingScreen(Screen):
     def update_ui(self):
         bar = self.query_one(ProgressBar)
         bar.progress = self.dialog.percent
-        self.query_one("#scrape-stats", Label).update(f"Zakończono: {self.dialog.percent}%")
+        self.query_one("#scrape-stats", Label).update(tr("scraping_done", percent=self.dialog.percent))
         
         provs = self.dialog.providers
         if provs:
-            prov_text = f"[bold cyan]Aktywne wtyczki ({len(provs)}):[/bold cyan] " + ", ".join(provs[:12])
+            prov_text = f"[bold cyan]{tr('scraping_active_plugins', count=len(provs))}[/bold cyan] " + ", ".join(provs[:12])
             if len(provs) > 12:
                 prov_text += "..."
             self.query_one("#scrape-providers", Label).update(prov_text)
@@ -145,11 +146,7 @@ class ScrapingScreen(Screen):
         if not found:
             if cf_failed_providers:
                 from tui.screens.alert import AlertScreen
-                msg = (
-                    f"Wykryto blokadę Cloudflare (błąd 403/503) w serwisach: {', '.join(cf_failed_providers)}.\n\n"
-                    "Prawdopodobnie wygasło ciasteczko cf_clearance lub zmienił się Twój adres IP.\n\n"
-                    "Uruchom przeglądarkę, wejdź na te strony i wyślij nowe ciasteczka do TUI."
-                )
+                msg = tr("cf_blocked_alert", providers=", ".join(cf_failed_providers))
                 def on_alert_close(_=None):
                     if len(self.queue) > 1:
                         self.queue.pop(0)
@@ -158,7 +155,7 @@ class ScrapingScreen(Screen):
                         self.app.pop_screen()
                 self.app.push_screen(AlertScreen(msg), on_alert_close)
             else:
-                self.notify("Nie znaleziono żadnych źródeł dla tej pozycji.", severity="warning")
+                self.notify(tr("no_sources_found"), severity="warning")
                 if len(self.queue) > 1:
                     self.queue.pop(0)
                     self.app.switch_screen(ScrapingScreen(self.queue[0], self.queue))
@@ -168,7 +165,7 @@ class ScrapingScreen(Screen):
 
         if cf_failed_providers:
             self.notify(
-                f"Blokada Cloudflare (403/503) w: {', '.join(cf_failed_providers)}. Sprawdź ciasteczka!",
+                tr("cf_blocked_toast", providers=", ".join(cf_failed_providers)),
                 severity="error",
                 timeout=7.0
             )

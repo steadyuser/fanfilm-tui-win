@@ -9,30 +9,20 @@ from textual.binding import Binding
 from lib.ff.settings import settings
 from tui.screens.base import BaseScreen
 from tui.helpers import rate_source, sanitize_title
+from tui.i18n import get_anime_genres, get_genre_map, get_ui_lang, tr, update_binding_descriptions
 
 class HomeScreen(BaseScreen):
-    GENRE_MAP = {
-        28: "Akcja", 12: "Przygodowy", 16: "Animacja", 35: "Komedia",
-        80: "Kryminał", 99: "Dokumentalny", 18: "Dramat", 10751: "Familijny",
-        14: "Fantasy", 36: "Historyczny", 27: "Horror", 10402: "Muzyczny",
-        9648: "Tajemnica", 10749: "Romantyczny", 878: "Sci-Fi", 10770: "Film TV",
-        53: "Thriller", 10752: "Wojenny", 37: "Western",
-        10759: "Akcja i Przygoda", 10762: "Dla dzieci", 10763: "Wiadomości",
-        10764: "Reality", 10765: "Sci-Fi & Fantasy", 10766: "Telenowela",
-        10767: "Talk-show", 10768: "Wojna i Polityka"
-    }
-
     BINDINGS = [
-        Binding("escape", "escape", "Powrót", show=False),
-        ("f", "filter_movies", "Filmy"),
-        ("s", "filter_shows", "Seriale"),
-        ("a", "filter_all", "Wszystko"),
-        ("delete", "delete_progress", "Usuń"),
-        Binding("d", "delete_progress", "Usuń", show=False),
+        Binding("escape", "escape", "Back", show=False),
+        ("f", "filter_movies", "Movies"),
+        ("s", "filter_shows", "Shows"),
+        ("a", "filter_all", "All"),
+        ("delete", "delete_progress", "Remove"),
+        Binding("d", "delete_progress", "Remove", show=False),
         Binding("[", "resize_menu_decrease", "Menu -"),
         Binding("]", "resize_menu_increase", "Menu +"),
-        Binding("{", "resize_desc_decrease", "Opis -"),
-        Binding("}", "resize_desc_increase", "Opis +"),
+        Binding("{", "resize_desc_decrease", "Info -"),
+        Binding("}", "resize_desc_increase", "Info +"),
     ]
 
     def action_escape(self) -> None:
@@ -139,14 +129,15 @@ class HomeScreen(BaseScreen):
 
     def get_genre_string(self, item) -> str:
         if item is None:
-            return "Nieznany"
-            
+            return tr("unknown")
+        genre_map = get_genre_map()
+
         def extract(it):
             if it is None:
                 return None
             vtag = it.getVideoInfoTag()
             genre = vtag.getGenre()
-            if genre and genre != "Nieznany":
+            if genre and genre not in ("Nieznany", "Unknown"):
                 if isinstance(genre, list):
                     return ", ".join(genre[:2])
                 return genre
@@ -156,7 +147,7 @@ class HomeScreen(BaseScreen):
                 if genre_ids and isinstance(genre_ids, list):
                     names = []
                     for gid in genre_ids:
-                        name = self.GENRE_MAP.get(gid) or self.GENRE_MAP.get(str(gid)) or self.GENRE_MAP.get(int(gid) if isinstance(gid, str) and gid.isdigit() else None)
+                        name = genre_map.get(gid) or genre_map.get(str(gid)) or genre_map.get(int(gid) if isinstance(gid, str) and gid.isdigit() else None)
                         if name:
                             names.append(name)
                     if names:
@@ -196,7 +187,7 @@ class HomeScreen(BaseScreen):
             except Exception:
                 pass
                 
-        return "Nieznany"
+        return tr("unknown")
 
     @work(thread=True)
     def load_genre_map(self):
@@ -311,22 +302,39 @@ class HomeScreen(BaseScreen):
         self.current_search_query = ""
         self.highlighted_idx = None
         self.romanized_refs = set()
+        self._rendered_lang = get_ui_lang()
 
     def compose_left(self) -> ComposeResult:
         with Horizontal(id="update-banner"):
             yield Label("", id="update-label")
-            yield Button("Install Update", variant="success", id="update-install-btn")
-            yield Button("Close", variant="default", id="update-close-btn")
+            yield Button(tr("btn_install_update"), variant="success", id="update-install-btn")
+            yield Button(tr("btn_close"), variant="default", id="update-close-btn")
         with Horizontal():
             with Vertical(id="home-sidebar"):
                 yield OptionList(id="sidebar-list")
             with Vertical(id="home-main"):
-                yield Input(placeholder="Wpisz szukaną frazę i naciśnij Enter...", id="search-input")
+                yield Input(placeholder=tr("search_placeholder"), id="search-input")
                 yield DataTable(id="results-table", cursor_type="row")
+
+    def _sync_home_bindings(self) -> None:
+        update_binding_descriptions(
+            self,
+            {
+                "escape": "bind_back",
+                "filter_movies": "bind_movies",
+                "filter_shows": "bind_shows",
+                "filter_all": "bind_all",
+                "delete_progress": "bind_delete",
+                "resize_menu_decrease": "bind_menu_dec",
+                "resize_menu_increase": "bind_menu_inc",
+                "resize_desc_decrease": "bind_desc_dec",
+                "resize_desc_increase": "bind_desc_inc",
+            },
+        )
 
     def on_mount(self) -> None:
         super().on_mount()
-        
+        self._sync_home_bindings()
         self.update_sidebar()
         
         # Restore menu sidebar width from settings
@@ -387,6 +395,18 @@ class HomeScreen(BaseScreen):
                     self.query_one("#results-table").focus()
             else:
                 sidebar.display = True
+            current_lang = get_ui_lang()
+            if current_lang != getattr(self, "_rendered_lang", current_lang):
+                self._rendered_lang = current_lang
+                self._sync_home_bindings()
+                self.update_sidebar()
+                self.query_one("#search-input", Input).placeholder = tr("search_placeholder")
+                self.load_genre_map()
+                if self.current_menu_id in ("menu-trending", "menu-popular", "menu-top-rated", "menu-genres", "menu-seasonal", "menu-progress"):
+                    self.select_menu_option(self.current_menu_id)
+                else:
+                    self.prepare_media_table()
+                    self.update_table_rows()
             if getattr(self.app, "available_update", None) and not getattr(self.app, "update_dismissed", False):
                 self.show_update_notification(self.app.available_update)
             self.call_after_refresh(self.recalculate_column_widths)
@@ -398,14 +418,16 @@ class HomeScreen(BaseScreen):
             banner = self.query_one("#update-banner")
             label = self.query_one("#update-label", Label)
             install_btn = self.query_one("#update-install-btn", Button)
+            close_btn = self.query_one("#update-close-btn", Button)
+            close_btn.label = tr("btn_close")
             if getattr(self.app, "update_installed", False):
-                label.update("Update installed! Please restart fanfilm-tui.")
+                label.update(tr("update_installed"))
                 install_btn.display = False
             else:
-                label.update(f"New update available: {info.label}")
+                label.update(tr("update_available", label=info.label))
                 install_btn.display = True
                 install_btn.disabled = False
-                install_btn.label = "Install Update"
+                install_btn.label = tr("btn_install_update")
             banner.display = True
         except Exception:
             pass
@@ -427,9 +449,9 @@ class HomeScreen(BaseScreen):
             close_btn = self.query_one("#update-close-btn", Button)
             label = self.query_one("#update-label", Label)
             install_btn.disabled = True
-            install_btn.label = "Installing..."
+            install_btn.label = tr("btn_installing")
             close_btn.disabled = True
-            label.update("Installing update, please wait...")
+            label.update(tr("update_installing"))
             self.run_install_update()
 
     @work(thread=True)
@@ -446,13 +468,15 @@ class HomeScreen(BaseScreen):
                 if ok:
                     self.app.update_installed = True
                     install_btn.display = False
-                    label.update(msg)
-                    self.notify(msg, severity="information")
+                    installed_msg = tr("update_installed")
+                    label.update(installed_msg)
+                    self.notify(installed_msg, severity="information")
                 else:
                     install_btn.disabled = False
-                    install_btn.label = "Retry"
-                    label.update(f"Update failed: {msg}")
-                    self.notify(f"Update failed: {msg}", severity="error")
+                    install_btn.label = tr("btn_retry")
+                    err_msg = tr("update_failed", error=msg)
+                    label.update(err_msg)
+                    self.notify(err_msg, severity="error")
             except Exception:
                 pass
 
@@ -515,7 +539,7 @@ class HomeScreen(BaseScreen):
             inp.value = ""
             inp.focus()
             if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                self.app.discord_rpc.set_status("Przegląda menu", "Wyszukiwanie")
+                self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_search"))
         elif opt_id == "menu-downloads":
             self.app.action_goto_downloads()
         elif opt_id == "menu-settings":
@@ -527,27 +551,27 @@ class HomeScreen(BaseScreen):
             if opt_id == "menu-trending":
                 self.load_trending()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                    self.app.discord_rpc.set_status("Przegląda menu", "Strona główna")
+                    self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_home"))
             elif opt_id == "menu-popular":
                 self.load_popular()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                    self.app.discord_rpc.set_status("Przegląda menu", "Popularne")
+                    self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_popular"))
             elif opt_id == "menu-top-rated":
                 self.load_top_rated()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                    self.app.discord_rpc.set_status("Przegląda menu", "Najlepsze")
+                    self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_top_rated"))
             elif opt_id == "menu-genres":
                 self.load_genres()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                    self.app.discord_rpc.set_status("Przegląda menu", "Gatunki")
+                    self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_genres"))
             elif opt_id == "menu-seasonal":
                 self.load_seasonal()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                    self.app.discord_rpc.set_status("Przegląda menu", "Sezonowe")
+                    self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_seasonal"))
             elif opt_id == "menu-progress":
                 self.load_progress()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                    self.app.discord_rpc.set_status("Przegląda menu", "W toku")
+                    self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_progress"))
 
     @work(thread=True)
     def load_trending(self):
@@ -643,14 +667,14 @@ class HomeScreen(BaseScreen):
             
         table = self.query_one("#results-table", DataTable)
         table.clear(columns=True)
-        table.add_column("Sezon", key="season")
-        table.add_column("Rok", key="year")
+        table.add_column(tr("col_season"), key="season")
+        table.add_column(tr("col_year"), key="year")
         
         seasons = [
-            ("❄️ Zima (Winter)", "winter"),
-            ("🌸 Wiosna (Spring)", "spring"),
-            ("☀️ Lato (Summer)", "summer"),
-            ("🍂 Jesień (Fall)", "fall")
+            (tr("season_winter"), "winter"),
+            (tr("season_spring"), "spring"),
+            (tr("season_summer"), "summer"),
+            (tr("season_fall"), "fall")
         ]
         
         self.results = []
@@ -664,12 +688,12 @@ class HomeScreen(BaseScreen):
             
         self.results.append({
             'type': 'seasonal_nav',
-            'name': f"⬅️ Zmień rok na: {self.seasonal_year - 1}",
+            'name': tr("season_prev_year", year=self.seasonal_year - 1),
             'offset': -1
         })
         self.results.append({
             'type': 'seasonal_nav',
-            'name': f"➡️ Zmień rok na: {self.seasonal_year + 1}",
+            'name': tr("season_next_year", year=self.seasonal_year + 1),
             'offset': 1
         })
         
@@ -687,7 +711,12 @@ class HomeScreen(BaseScreen):
             from lib.api.anilist import get_seasonal_anime
             results = get_seasonal_anime(season_code, year, page=page)
             if page == 1:
-                self.app.call_from_thread(self.show_genre_results, results, f"seasonal-results:{season_code}:{year}", f"Sezon {season_code.capitalize()} {year}")
+                self.app.call_from_thread(
+                    self.show_genre_results,
+                    results,
+                    f"seasonal-results:{season_code}:{year}",
+                    tr("season_title", season=season_code.capitalize(), year=year),
+                )
             else:
                 self.app.call_from_thread(self.append_results, results, f"seasonal-results:{season_code}:{year}", page)
         except Exception as e:
@@ -722,25 +751,7 @@ class HomeScreen(BaseScreen):
     def load_genres(self):
         try:
             if getattr(self.app, "anime_mode", False):
-                anime_genres = [
-                    {"name": "Akcja (Action)", "code": "Action"},
-                    {"name": "Przygoda (Adventure)", "code": "Adventure"},
-                    {"name": "Komedia (Comedy)", "code": "Comedy"},
-                    {"name": "Dramat (Drama)", "code": "Drama"},
-                    {"name": "Fantasy", "code": "Fantasy"},
-                    {"name": "Horror", "code": "Horror"},
-                    {"name": "Mecha", "code": "Mecha"},
-                    {"name": "Muzyczny (Music)", "code": "Music"},
-                    {"name": "Tajemnica (Mystery)", "code": "Mystery"},
-                    {"name": "Psychologiczny (Psychological)", "code": "Psychological"},
-                    {"name": "Romantyczny (Romance)", "code": "Romance"},
-                    {"name": "Sci-Fi", "code": "Sci-Fi"},
-                    {"name": "Okruchy życia (Slice of Life)", "code": "Slice of Life"},
-                    {"name": "Sportowy (Sports)", "code": "Sports"},
-                    {"name": "Nadzwyczajny (Supernatural)", "code": "Supernatural"},
-                    {"name": "Thriller", "code": "Thriller"}
-                ]
-                self.app.call_from_thread(self.show_genres, anime_genres, "menu-genres")
+                self.app.call_from_thread(self.show_genres, get_anime_genres(), "menu-genres")
                 return
             from lib.ff.tmdb import tmdb
             movie_genres = list(tmdb.genres('movie'))
@@ -748,27 +759,27 @@ class HomeScreen(BaseScreen):
             
             groups = [
                 {
-                    'name': 'Akcja / Przygoda',
+                    'name': tr("genre_action_adv"),
                     'movie_ids': [28, 12],
                     'show_ids': [10759]
                 },
                 {
-                    'name': 'Sci-Fi / Fantasy',
+                    'name': tr("genre_scifi_fantasy"),
                     'movie_ids': [878, 14],
                     'show_ids': [10765]
                 },
                 {
-                    'name': 'Wojna / Polityka',
+                    'name': tr("genre_war_politics"),
                     'movie_ids': [10752],
                     'show_ids': [10768]
                 },
                 {
-                    'name': 'Dla dzieci / Familijny',
+                    'name': tr("genre_kids_family"),
                     'movie_ids': [10751],
                     'show_ids': [10762, 10751]
                 },
                 {
-                    'name': 'Kryminał / Thriller',
+                    'name': tr("genre_crime_thriller"),
                     'movie_ids': [80, 53],
                     'show_ids': [80]
                 }
@@ -933,7 +944,7 @@ class HomeScreen(BaseScreen):
         self.query_one("#search-input", Input).disabled = True
         self.run_search(query)
         if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-            self.app.discord_rpc.set_status("Przegląda menu", f"Szuka: {query}")
+            self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_searching", query=query))
 
     @work(thread=True)
     def run_search(self, query):
@@ -961,15 +972,15 @@ class HomeScreen(BaseScreen):
         inp.disabled = False
         if menu_id == "menu-search":
             inp.focus()
-        self.notify(f"Błąd ładowania danych: {error_msg}", severity="error")
+        self.notify(tr("load_error", error=error_msg), severity="error")
 
     def prepare_media_table(self):
         table = self.query_one("#results-table", DataTable)
         table.clear(columns=True)
-        table.add_column("Tytuł", key="title")
-        table.add_column("Gatunek", key="genre", width=17)
-        table.add_column("Rok", key="year", width=5)
-        table.add_column("Typ", key="type", width=7)
+        table.add_column(tr("col_title"), key="title")
+        table.add_column(tr("col_genre"), key="genre", width=17)
+        table.add_column(tr("col_year"), key="year", width=5)
+        table.add_column(tr("col_type"), key="type", width=7)
 
     def update_table_rows(self) -> None:
         table = self.query_one("#results-table", DataTable)
@@ -977,7 +988,7 @@ class HomeScreen(BaseScreen):
         
         # Row 0 is the back option in genre results / seasonal results mode
         if self.current_menu_id.startswith("genre-") or self.current_menu_id.startswith("seasonal-results:"):
-            back_text = "⬅️ Powrót do listy gatunków" if self.current_menu_id.startswith("genre-") else "⬅️ Powrót do menu sezonów"
+            back_text = tr("back_to_genres") if self.current_menu_id.startswith("genre-") else tr("back_to_seasons")
             table.add_row(
                 back_text,
                 "—",
@@ -998,9 +1009,9 @@ class HomeScreen(BaseScreen):
                 if self.media_filter == "show" and is_movie:
                     continue
             
-            itype = "Film" if item.ref.is_movie else "Serial"
+            itype = tr("type_movie") if item.ref.is_movie else tr("type_show")
             if item.ref.is_episode:
-                itype = "Odcinek"
+                itype = tr("type_episode")
                 
             title = self.get_display_title(i, item)
             
@@ -1036,7 +1047,7 @@ class HomeScreen(BaseScreen):
     def update_genres_table_rows(self) -> None:
         table = self.query_one("#results-table", DataTable)
         table.clear(columns=True)
-        table.add_columns("Nazwa gatunku", "Typ")
+        table.add_columns(tr("col_genre_name"), tr("col_type"))
         
         for i, genre in enumerate(self.results):
             movie_id = genre.get('movie_id')
@@ -1048,12 +1059,12 @@ class HomeScreen(BaseScreen):
                 
             types = []
             if movie_id:
-                types.append("Filmy")
+                types.append(tr("type_movies"))
             if show_id:
-                types.append("Seriale")
+                types.append(tr("type_shows"))
             itype = " + ".join(types)
             table.add_row(
-                sanitize_title(genre.get('name', 'Nieznany')),
+                sanitize_title(genre.get('name', tr("unknown"))),
                 itype,
                 key=str(i)
             )
@@ -1090,7 +1101,7 @@ class HomeScreen(BaseScreen):
             self.update_genres_table_rows()
         else:
             self.update_table_rows()
-        self.notify("Filtrowanie: Tylko filmy", severity="information")
+        self.notify(tr("filter_movies"), severity="information")
 
     def action_filter_shows(self) -> None:
         self.media_filter = "show"
@@ -1098,7 +1109,7 @@ class HomeScreen(BaseScreen):
             self.update_genres_table_rows()
         else:
             self.update_table_rows()
-        self.notify("Filtrowanie: Tylko seriale", severity="information")
+        self.notify(tr("filter_shows"), severity="information")
 
     def action_filter_all(self) -> None:
         self.media_filter = "all"
@@ -1106,7 +1117,7 @@ class HomeScreen(BaseScreen):
             self.update_genres_table_rows()
         else:
             self.update_table_rows()
-        self.notify("Filtrowanie: Wszystko", severity="information")
+        self.notify(tr("filter_all"), severity="information")
 
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
@@ -1249,9 +1260,9 @@ class HomeScreen(BaseScreen):
             if self.media_filter == "show" and is_movie:
                 continue
                 
-            itype = "Film" if is_movie else "Serial"
+            itype = tr("type_movie") if is_movie else tr("type_show")
             if item.ref.is_episode:
-                itype = "Odcinek"
+                itype = tr("type_episode")
                 
             title = self.get_display_title(idx, item)
             genre = self.get_genre_string(item)
@@ -1332,7 +1343,7 @@ class HomeScreen(BaseScreen):
             
             self.load_genre_results_combined(movie_id, show_id, genre_name)
             if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                self.app.discord_rpc.set_status("Przegląda menu", f"Gatunek: {genre_name}")
+                self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_genre", name=genre_name))
             return
             
         # 2. If in genre results / seasonal results mode and index is 0 (back option)
@@ -1359,7 +1370,7 @@ class HomeScreen(BaseScreen):
             
             self.load_genres()
             if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                self.app.discord_rpc.set_status("Przegląda menu", "Gatunki")
+                self.app.discord_rpc.set_status(tr("rpc_browsing"), tr("rpc_genres"))
             return
             
         # 3. Normal item selection
@@ -1394,7 +1405,7 @@ class HomeScreen(BaseScreen):
             from tui.helpers import delete_local_progress
             delete_local_progress(ref_str)
             
-            self.notify(f"Usunięto z w toku: {item.title}")
+            self.notify(tr("removed_progress", title=item.title))
             
             # Reset highlight state and reload list
             self.highlighted_idx = None
@@ -1405,7 +1416,7 @@ class HomeScreen(BaseScreen):
     def get_display_title(self, i, item):
         title = item.title
         if item.ref.is_episode:
-            show_title = item.vtag.getEnglishTvShowTitle() or item.vtag.getTvShowTitle() or "Serial"
+            show_title = item.vtag.getEnglishTvShowTitle() or item.vtag.getTvShowTitle() or tr("type_show")
             title = f"{show_title} - S{item.season:02d}E{item.episode:02d}"
             
         title = sanitize_title(title)
@@ -1433,7 +1444,7 @@ class HomeScreen(BaseScreen):
                 
             title = item.title
             if item.ref.is_episode:
-                show_title = item.vtag.getEnglishTvShowTitle() or item.vtag.getTvShowTitle() or "Serial"
+                show_title = item.vtag.getEnglishTvShowTitle() or item.vtag.getTvShowTitle() or tr("type_show")
                 title = f"{show_title} - S{item.season:02d}E{item.episode:02d}"
                 
             if not is_latin_only(title):

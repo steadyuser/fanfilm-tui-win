@@ -8,6 +8,7 @@ from textual.widgets import Label, ProgressBar
 from lib.ff.settings import settings
 from lib.ff.sources import sources
 from lib.ff.downloader import download
+from tui.i18n import tr
 from tui.trackers import dl_tracker
 
 class DownloadScreen(Screen):
@@ -21,11 +22,11 @@ class DownloadScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="download-pane"):
-            yield Label(f"Rozpoczynanie pobierania...", id="dl-title")
+            yield Label(tr("dl_starting"), id="dl-title")
             yield ProgressBar(total=100, id="dl-bar")
             yield Label("", id="dl-stats")
             if len(self.queue) > 1:
-                yield Label(f"Sezon: Odcinek {self.current_idx + 1} z {len(self.queue)}", id="dl-queue-title")
+                yield Label(tr("dl_queue_ep", current=self.current_idx + 1, total=len(self.queue)), id="dl-queue-title")
                 yield ProgressBar(total=len(self.queue), id="dl-queue-bar")
 
     def on_mount(self) -> None:
@@ -34,7 +35,7 @@ class DownloadScreen(Screen):
             dname = f"{ffitem.vtag.getTvShowTitle() or ffitem.title} S{ffitem.season:02d}E{ffitem.episode:02d}"
         else:
             dname = ffitem.title
-        dl_tracker.filename = f"{dname} (rozwiązywanie...)"
+        dl_tracker.filename = f"{dname} ({tr('dl_resolving')})"
         dl_tracker.percent = 5
         dl_tracker.state = "starting"
         dl_tracker.speed = "0"
@@ -59,7 +60,7 @@ class DownloadScreen(Screen):
                     dname_base = f"{ffitem.vtag.getTvShowTitle() or ffitem.title} S{ffitem.season:02d}E{ffitem.episode:02d}"
                 else:
                     dname_base = ffitem.title
-                dl_tracker.filename = f"{dname_base} (rozwiązywanie {source.provider}...)"
+                dl_tracker.filename = f"{dname_base} ({tr('dl_resolving_prov', provider=source.provider)})"
                 
                 sf = sources()
                 sf.getConstants(ffitem=source.ffitem)
@@ -147,10 +148,10 @@ class DownloadScreen(Screen):
         if dl_tracker.state == "starting":
             if dl_tracker.percent < 90:
                 dl_tracker.percent += 1
-        self.query_one("#dl-title", Label).update(f"Plik: {dl_tracker.filename}")
+        self.query_one("#dl-title", Label).update(tr("dl_file_label", filename=dl_tracker.filename))
         self.query_one("#dl-bar", ProgressBar).progress = dl_tracker.percent
-        speed_str = f" | Prędkość: {dl_tracker.speed} MB/s" if dl_tracker.state == "running" else ""
-        self.query_one("#dl-stats", Label).update(f"Stan: {dl_tracker.state}{speed_str}")
+        speed_str = tr("dl_speed", speed=dl_tracker.speed) if dl_tracker.state == "running" else ""
+        self.query_one("#dl-stats", Label).update(tr("dl_state_label", state=dl_tracker.state, speed_str=speed_str))
         if len(self.queue) > 1:
             self.query_one("#dl-queue-bar", ProgressBar).progress = self.current_idx
 

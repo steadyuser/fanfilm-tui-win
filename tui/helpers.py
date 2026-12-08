@@ -9,8 +9,9 @@ import time
 from lib.ff.settings import settings
 
 def get_truncated_plot(plot: str, width: int = 40, max_lines: int = 15) -> str:
+    from tui.i18n import tr
     lines = textwrap.wrap(plot, width=width)
-    if not lines: return "Brak opisu."
+    if not lines: return tr("no_description")
     if len(lines) > max_lines:
         return "\n".join(lines[:max_lines-1]) + "\n" + lines[max_lines-1][:width-4] + "..."
     return "\n".join(lines)
@@ -35,7 +36,8 @@ class PosterRenderable:
                 img = Image.open(response).convert("RGB")
             self._load_from_image(img)
         except Exception:
-            self.ansi_string = "[red]Brak obrazka[/red]"
+            from tui.i18n import tr
+            self.ansi_string = tr("no_image")
 
     def _load_from_image(self, img):
         try:
@@ -53,7 +55,8 @@ class PosterRenderable:
                 lines.append("".join(line) + "\033[0m")
             self.ansi_string = "\n".join(lines)
         except Exception:
-            self.ansi_string = "[red]Brak obrazka[/red]"
+            from tui.i18n import tr
+            self.ansi_string = tr("no_image")
             
     def __rich_console__(self, console, options):
         from rich.ansi import AnsiDecoder

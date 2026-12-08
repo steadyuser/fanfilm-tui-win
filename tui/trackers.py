@@ -18,7 +18,8 @@ class TUIProgressDialog:
             for p in providers:
                 p_name = p.lower()
                 if p_name not in self.scraper_statuses:
-                    self.scraper_statuses[p_name] = "Przeszukiwanie..."
+                    from tui.i18n import tr
+                    self.scraper_statuses[p_name] = tr("status_searching")
                     
     def update_time(self, elapsed, total): pass
     def iscanceled(self): return self.cancelled
