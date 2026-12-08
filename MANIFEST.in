@@ -1,0 +1,7 @@
+include README.md
+include install.ps1
+include run_tui.sh
+recursive-include docs *.md
+recursive-include plugin.video/plugin.video.fanfilm *.py *.xml *.jpg *.png *.po *.json *.m3u8 *.html *.js *.css *.txt *.so *.pem
+recursive-include plugin.video/script.module.resolveurl *.py *.xml
+global-exclude __pycache__ *.pyc *.pyo *.log *.db *.db-*

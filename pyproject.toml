@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fanfilm-tui"
+version = "0.2.0"
+description = "FanFilm TUI - terminalowy agregator filmow, seriali i anime (Textual)"
+requires-python = ">=3.12"
+readme = "README.md"
+dependencies = [
+    "textual>=8.2,<9",
+    "rich>=14,<16",
+    "pillow>=11,<13",
+    "requests>=2.32,<3",
+    "requests-cache>=1.2,<2",
+    "textual-image>=0.13,<0.14",
+    "pynacl>=1.5,<2",
+    "six>=1.17,<2",
+    "pypresence>=4.3,<5",
+    "anyascii>=0.3,<1",
+    "yt-dlp>=2026.10.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.2,<2",
+    "setuptools>=77",
+    "wheel",
+    "pytest>=8,<10",
+    "ruff>=0.14,<0.18",
+]
+
+[project.scripts]
+fanfilm-tui = "fanfilm_tui:main"
+
+[project.urls]
+Repository = "https://github.com/steadyuser/fanfilm-tui-win"
+Upstream = "https://github.com/4zjata/fanfilm-tui"
+
+[tool.setuptools]
+packages = ["tui", "tui.screens", "tui.components", "fanfilm_core", "fanfilm_resolveurl"]
+py-modules = ["fanfilm_tui"]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+fanfilm_core = "plugin.video/plugin.video.fanfilm"
+fanfilm_resolveurl = "plugin.video/script.module.resolveurl"
+
+[tool.setuptools.package-data]
+fanfilm_core = ["*.py", "addon.xml", "fanart.jpg", "lib/**/*", "resources/**/*", "web/**/*"]
+fanfilm_resolveurl = ["resources/**/*"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["**/__pycache__/*", "**/*.pyc", "**/*.pyo", "**/*.db", "**/*.db-*", "**/*.log"]
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["plugin.video/plugin.video.fanfilm/lib/3rd", "repository.fanfilm-main", "aniyomi"]
+
+[tool.ruff.lint]
+select = ["E9", "F821", "F822", "F823"]

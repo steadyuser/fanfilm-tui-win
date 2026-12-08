@@ -23,8 +23,8 @@
 [CmdletBinding()]
 param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\fanfilm-tui"),
-    [string]$RepoUrl = "https://github.com/steadyuser/fanfilm-tui.git",
-    [string]$Branch = "win-work",
+    [string]$RepoUrl = "https://github.com/steadyuser/fanfilm-tui-win.git",
+    [string]$Branch = "master",
     [switch]$WithQBittorrent,
     [switch]$NoShortcut,
     [switch]$SkipCheck
@@ -469,56 +469,63 @@ function Install-FanFilmEnvironment {
         [string]$UvExe,
         [string]$AppDir
     )
-    Write-Step "Creating .venv and installing Python dependencies via uv"
+    Write-Step "Syncing Python environment and dependencies via uv"
 
     $venvDir = Join-Path $AppDir ".venv"
     $venvScripts = Join-Path $venvDir "Scripts"
     $venvPython = Join-Path $venvScripts "python.exe"
+    $pyproject = Join-Path $AppDir "pyproject.toml"
+    $uvLock = Join-Path $AppDir "uv.lock"
 
-    $needNewVenv = $true
-    if (Test-Path -LiteralPath $venvPython -PathType Leaf) {
+    if (Test-Path -LiteralPath $pyproject -PathType Leaf) {
+        Push-Location -LiteralPath $AppDir
         try {
-            $verCheck = & $venvPython -c "import sys; print(int(sys.version_info >= (3, 12)))" 2>$null
-            if ($verCheck -eq "1") {
-                $needNewVenv = $false
+            if (Test-Path -LiteralPath $uvLock -PathType Leaf) {
+                & $UvExe sync --frozen
+            } else {
+                & $UvExe sync
             }
-        } catch {
-            $needNewVenv = $true
-        }
-    }
-
-    if ($needNewVenv) {
-        Write-Host "  Creating virtual environment in $venvDir..." -ForegroundColor Gray
-        & $UvExe venv --python ">=3.12" --clear $venvDir
-        if ($LASTEXITCODE -ne 0) {
-            throw "uv venv failed with exit code $LASTEXITCODE."
+            if ($LASTEXITCODE -ne 0) {
+                throw "uv sync failed with exit code $LASTEXITCODE."
+            }
+        } finally {
+            Pop-Location
         }
     } else {
-        Write-Ok "Reusing existing Python 3.12+ .venv: $venvDir"
+        $needNewVenv = $true
+        if (Test-Path -LiteralPath $venvPython -PathType Leaf) {
+            try {
+                $verCheck = & $venvPython -c "import sys; print(int(sys.version_info >= (3, 12)))" 2>$null
+                if ($verCheck -eq "1") {
+                    $needNewVenv = $false
+                }
+            } catch {
+                $needNewVenv = $true
+            }
+        }
+        if ($needNewVenv) {
+            & $UvExe venv --python ">=3.12" --clear $venvDir
+            if ($LASTEXITCODE -ne 0) {
+                throw "uv venv failed with exit code $LASTEXITCODE."
+            }
+        }
+        $packages = @(
+            "textual", "rich", "pillow", "requests", "requests-cache",
+            "textual-image", "pynacl", "six", "pypresence", "anyascii", "yt-dlp"
+        )
+        & $UvExe pip install --python $venvPython @packages
+        if ($LASTEXITCODE -ne 0) {
+            throw "uv pip install failed with exit code $LASTEXITCODE."
+        }
     }
 
-    $packages = @(
-        "textual",
-        "rich",
-        "pillow",
-        "requests",
-        "requests-cache",
-        "textual-image",
-        "pynacl",
-        "six",
-        "pypresence",
-        "anyascii",
-        "yt-dlp"
-    )
-
-    Write-Host "  Installing Python packages into .venv..." -ForegroundColor Gray
-    & $UvExe pip install --python $venvPython @packages
-    if ($LASTEXITCODE -ne 0) {
-        throw "uv pip install failed with exit code $LASTEXITCODE."
-    }
-
+    $tuiExe = Join-Path $venvScripts "fanfilm-tui.exe"
     $ytdlpExe = Join-Path $venvScripts "yt-dlp.exe"
-    Write-Ok "Python environment ready: $venvPython"
+    if (Test-Path -LiteralPath $tuiExe -PathType Leaf) {
+        Write-Ok "Entry point ready: $tuiExe"
+    } else {
+        Write-Ok "Python environment ready: $venvPython"
+    }
     if (Test-Path -LiteralPath $ytdlpExe -PathType Leaf) {
         Write-Ok "yt-dlp installed: $ytdlpExe"
     }
@@ -536,14 +543,19 @@ function Install-GlobalLauncher {
         New-Item -ItemType Directory -Path $shimDir -Force | Out-Null
     }
     $cmdPath = Join-Path $shimDir "fanfilm-tui.cmd"
+    $tuiExe = Join-Path $VenvScripts "fanfilm-tui.exe"
     $venvPython = Join-Path $VenvScripts "python.exe"
     $entryScript = Join-Path $AppDir "fanfilm_tui.py"
+    $launchLine = if (Test-Path -LiteralPath $tuiExe -PathType Leaf) {
+        "`"$tuiExe`" %*"
+    } else {
+        "`"$venvPython`" `"$entryScript`" %*"
+    }
     $cmdContent = @(
         "@echo off",
         "setlocal",
         "set `"PATH=$VenvScripts;%PATH%`"",
-        "cd /d `"$AppDir`"",
-        "`"$venvPython`" `"$entryScript`" %*"
+        $launchLine
     ) -join "`r`n"
     Set-Content -LiteralPath $cmdPath -Value $cmdContent -Encoding Ascii
     Add-UserPath $shimDir
@@ -577,58 +589,34 @@ function Install-GlobalLauncher {
 
 function Verify-Installation {
     param(
-        [string]$AppDir,
-        [string]$VenvScripts
+        [string]$CmdPath
     )
-    Write-Step "Verifying installation"
-    $venvPython = Join-Path $VenvScripts "python.exe"
-    $checkScript = @'
-import json
-import shutil
-import sys
-
-import tui.environment
-sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
-
-from tui.app import FanFilmApp  # noqa: F401
-for mod in ("textual", "rich", "PIL", "requests", "requests_cache", "textual_image", "nacl", "six", "pypresence", "anyascii", "yt_dlp"):
-    __import__(mod)
-
-tools = {name: bool(shutil.which(name)) for name in ("mpv", "ffmpeg", "ffprobe", "yt-dlp")}
-print(json.dumps({"ok": all(tools.values()), "python": sys.version.split()[0], "tools": tools}))
-'@
-
-    $previousPath = $env:Path
-    Push-Location -LiteralPath $AppDir
-    try {
-        $env:Path = "$VenvScripts;$env:Path"
-        $raw = $checkScript | & $venvPython - 2>&1
-        $exitCode = $LASTEXITCODE
-    } finally {
-        Pop-Location
-        $env:Path = $previousPath
-    }
+    Write-Step "Verifying installation (fanfilm-tui --check)"
+    $raw = & $CmdPath --check 2>&1
+    $exitCode = $LASTEXITCODE
 
     $text = ($raw | Out-String).Trim()
-    $lastLine = ($text -split "`r?`n" | Select-Object -Last 1).Trim()
     try {
-        $report = $lastLine | ConvertFrom-Json
+        $report = $text | ConvertFrom-Json
     } catch {
         Write-Host $text
-        throw "Verification failed to produce JSON output (exit code $exitCode)."
+        throw "Verification did not produce valid JSON (exit code $exitCode)."
     }
 
-    Write-Host ("  Python:     {0}" -f $report.python)
+    Write-Host ("  Version:    {0}" -f $report.version)
+    Write-Host ("  Providers:  {0}" -f $report.providers)
+    Write-Host ("  Resolvers:  {0}" -f $report.resolvers)
+    Write-Host ("  Profile:    {0}" -f $report.profile)
     Write-Host ("  Tools:      mpv={0}, ffmpeg={1}, ffprobe={2}, yt-dlp={3}" -f `
         $report.tools.mpv, $report.tools.ffmpeg, $report.tools.ffprobe, $report.tools.'yt-dlp')
 
-    if ($exitCode -ne 0) {
-        throw "Python verification exited with code $exitCode."
+    if (-not $report.ok -or $exitCode -ne 0) {
+        throw "fanfilm-tui --check reported errors: $($report.errors -join '; ')"
     }
-    if (-not $report.ok) {
-        Write-Warn "One or more tools were not detected on PATH yet. Open a new terminal and verify 'mpv', 'ffmpeg', 'ffprobe'."
+    if (-not ($report.tools.mpv -and $report.tools.ffmpeg -and $report.tools.ffprobe -and $report.tools.'yt-dlp')) {
+        Write-Warn "One or more tools were not detected on PATH yet. Open a new terminal and run 'fanfilm-tui --check'."
     } else {
-        Write-Ok "All Python imports and external tools verified!"
+        Write-Ok "All checks passed!"
     }
 }
 
@@ -648,7 +636,7 @@ $venvScripts = Install-FanFilmEnvironment -UvExe $uvExe -AppDir $appDir
 $cmdPath = Install-GlobalLauncher -AppDir $appDir -VenvScripts $venvScripts
 
 if (-not $SkipCheck) {
-    Verify-Installation -AppDir $appDir -VenvScripts $venvScripts
+    Verify-Installation -CmdPath $cmdPath
 }
 
 Write-Host ""

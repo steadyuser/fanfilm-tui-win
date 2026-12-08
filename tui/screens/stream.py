@@ -53,8 +53,8 @@ class StreamScreen(Screen):
     @work(thread=True)
     def start_streaming(self):
         try:
-            import shutil
-            if not shutil.which("mpv"):
+            from tui.external_tools import find_tool
+            if not find_tool("mpv"):
                 self.app.call_from_thread(self.notify, "Brak odtwarzacza 'mpv' w systemie. Zainstaluj go, aby korzystać ze streamingu.", severity="error")
                 self.app.call_from_thread(self.app.pop_screen)
                 return
@@ -237,8 +237,13 @@ class StreamScreen(Screen):
                         import os
                         from threading import Thread
 
-                        socket_path = os.path.join(tempfile.gettempdir(), f"fanfilm_mpv_{os.getpid()}")
-                        if os.path.exists(socket_path):
+                        is_windows = os.name == "nt"
+                        socket_path = (
+                            rf"\\.\pipe\fanfilm_mpv_{os.getpid()}"
+                            if is_windows
+                            else os.path.join(tempfile.gettempdir(), f"fanfilm_mpv_{os.getpid()}")
+                        )
+                        if not is_windows and os.path.exists(socket_path):
                             try: os.unlink(socket_path)
                             except: pass
 
@@ -247,69 +252,72 @@ class StreamScreen(Screen):
 
                         playback_state = {"percent": 0.0, "time": 0.0, "duration": 0.0}
 
+                        def _read_mpv_property(prop_name):
+                            payload = json.dumps({"command": ["get_property", prop_name]}).encode("utf-8") + b"\n"
+                            if is_windows:
+                                with open(socket_path, "r+b", buffering=0) as pipe:
+                                    pipe.write(payload)
+                                    res = pipe.readline()
+                            else:
+                                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                                    s.settimeout(1.0)
+                                    s.connect(socket_path)
+                                    s.sendall(payload)
+                                    res = s.recv(4096)
+                            for line in res.decode("utf-8", errors="ignore").split("\n"):
+                                if line.strip():
+                                    try:
+                                        data = json.loads(line)
+                                        if "data" in data and isinstance(data["data"], (int, float)):
+                                            return float(data["data"])
+                                    except Exception:
+                                        pass
+                            return None
+
                         def monitor():
                             time.sleep(2)
                             while not getattr(monitor_thread, "stop", False):
-                                if not os.path.exists(socket_path):
+                                if not is_windows and not os.path.exists(socket_path):
                                     time.sleep(1)
                                     continue
                                 try:
-                                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                                        s.settimeout(1.0)
-                                        s.connect(socket_path)
-                                        
-                                        # Get current position
-                                        s.sendall(json.dumps({"command": ["get_property", "time-pos"]}).encode('utf-8') + b'\n')
-                                        res = s.recv(4096)
-                                        for line in res.decode('utf-8').split('\n'):
-                                            if line.strip():
-                                                try:
-                                                    data = json.loads(line)
-                                                    if "data" in data and isinstance(data["data"], (int, float)):
-                                                        playback_state["time"] = float(data["data"])
-                                                except: pass
+                                    pos = _read_mpv_property("time-pos")
+                                    if pos is not None:
+                                        playback_state["time"] = pos
+                                    dur = _read_mpv_property("duration")
+                                    if dur is not None:
+                                        playback_state["duration"] = dur
 
-                                        # Get total duration
-                                        s.sendall(json.dumps({"command": ["get_property", "duration"]}).encode('utf-8') + b'\n')
-                                        res = s.recv(4096)
-                                        for line in res.decode('utf-8').split('\n'):
-                                            if line.strip():
-                                                try:
-                                                    data = json.loads(line)
-                                                    if "data" in data and isinstance(data["data"], (int, float)):
-                                                        playback_state["duration"] = float(data["data"])
-                                                except: pass
+                                    # Calculate percent
+                                    if playback_state["time"] > 0 and playback_state["duration"] > 0:
+                                        playback_state["percent"] = (playback_state["time"] / playback_state["duration"]) * 100.0
 
-                                        # Calculate percent
-                                        if playback_state["time"] > 0 and playback_state["duration"] > 0:
-                                            playback_state["percent"] = (playback_state["time"] / playback_state["duration"]) * 100.0
-                                            
-                                            # Update Discord RPC live progress
-                                            if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
-                                                now = time.time()
-                                                start_timestamp = now - playback_state["time"]
-                                                end_timestamp = start_timestamp + playback_state["duration"]
-                                                
-                                                if ffitem.ref.is_episode:
-                                                    show_title = ffitem.vtag.getTvShowTitle() or ffitem.title
-                                                    ep_text = f"{ffitem.title} - S{ffitem.season:02d}E{ffitem.episode:02d}"
-                                                    state_val = ep_text
-                                                    details_val = show_title
-                                                else:
-                                                    state_val = "Ogląda"
-                                                    details_val = ffitem.title
-                                                
-                                                poster_url = None
-                                                if hasattr(ffitem, 'getArt'):
-                                                    poster_url = ffitem.getArt("poster") or ffitem.getArt("tvshow.poster") or ffitem.getArt("thumb") or ffitem.getArt("landscape")
-                                                self.app.discord_rpc.set_status(
-                                                    state=state_val,
-                                                    details=details_val,
-                                                    is_watching=True,
-                                                    start_time=start_timestamp,
-                                                    end_time=end_timestamp,
-                                                    poster_url=poster_url
-                                                )
+                                        # Update Discord RPC live progress
+                                        if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
+                                            now = time.time()
+                                            start_timestamp = now - playback_state["time"]
+                                            end_timestamp = start_timestamp + playback_state["duration"]
+
+                                            if ffitem.ref.is_episode:
+                                                show_title = ffitem.vtag.getTvShowTitle() or ffitem.title
+                                                ep_text = f"{ffitem.title} - S{ffitem.season:02d}E{ffitem.episode:02d}"
+                                                state_val = ep_text
+                                                details_val = show_title
+                                            else:
+                                                state_val = "Ogląda"
+                                                details_val = ffitem.title
+
+                                            poster_url = None
+                                            if hasattr(ffitem, 'getArt'):
+                                                poster_url = ffitem.getArt("poster") or ffitem.getArt("tvshow.poster") or ffitem.getArt("thumb") or ffitem.getArt("landscape")
+                                            self.app.discord_rpc.set_status(
+                                                state=state_val,
+                                                details=details_val,
+                                                is_watching=True,
+                                                start_time=start_timestamp,
+                                                end_time=end_timestamp,
+                                                poster_url=poster_url
+                                            )
                                 except Exception:
                                     pass
                                 time.sleep(2)
@@ -336,7 +344,7 @@ class StreamScreen(Screen):
                                 subprocess.run(run_cmd)
                         finally:
                             monitor_thread.stop = True
-                            if os.path.exists(socket_path):
+                            if not is_windows and os.path.exists(socket_path):
                                 try: os.unlink(socket_path)
                                 except: pass
                             if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:

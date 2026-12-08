@@ -1,4 +1,0 @@
-fanfilm_core
-fanfilm_resolveurl
-fanfilm_tui
-tui
