@@ -27,7 +27,7 @@ from gui.theme import (
     u32,
     vec4,
 )
-from tui.helpers import sanitize_title
+from tui.helpers import is_torrent_source, sanitize_title
 from tui.i18n import tr
 from tui.trackers import dl_tracker
 
@@ -1305,6 +1305,14 @@ def _render_scraping_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPa
     imgui.end_popup()
 
 
+def _format_source_info(raw: Any) -> str:
+    return (
+        str(raw or "")
+        .replace("\U0001f464", f"{fa.ICON_FA_USERS} ")
+        .replace("\U0001f4be", f"{fa.ICON_FA_HARD_DRIVE} ")
+    )
+
+
 def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     st = ctrl.sources
     _center_next_modal(980.0, 620.0)
@@ -1317,7 +1325,18 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
         imgui.end_popup()
         return
 
-    title = sanitize_title(st.item.title) if st.item else tr("source_select_title")
+    if st.item:
+        base_t = sanitize_title(st.item.title)
+        sh = getattr(st.item, "show_item", None)
+        ep_ref = getattr(st.item, "ref", None)
+        if ep_ref and getattr(ep_ref, "is_episode", False):
+            sh_t = sanitize_title(sh.title) if sh else ""
+            code = f"S{getattr(st.item, 'season', 1):02d}E{getattr(st.item, 'episode', 1):02d}"
+            title = f"{sh_t} {code} - {base_t}".strip(" -") if sh_t else f"{code} - {base_t}"
+        else:
+            title = base_t
+    else:
+        title = tr("source_select_title")
     if _modal_header(title, fa.ICON_FA_SERVER, pal, fonts, "src"):
         st.open = False
         imgui.close_current_popup()
@@ -1342,7 +1361,12 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
             end_primary_button_style()
         return clicked
 
-    for tkey, tlbl in (("all", tr("bind_tab_all")), ("torrents", tr("bind_tab_torrents")), ("web", tr("bind_tab_web"))):
+    total_cnt, tor_cnt, web_cnt = ctrl.get_source_counts()
+    for tkey, tlbl in (
+        ("all", f"{tr('bind_tab_all')} ({total_cnt})"),
+        ("torrents", f"{tr('bind_tab_torrents')} ({tor_cnt})"),
+        ("web", f"{tr('bind_tab_web')} ({web_cnt})"),
+    ):
         if _flow_btn(tlbl, st.type_filter == tkey):
             st.type_filter = tkey
             st.selected_idx = 0
@@ -1407,7 +1431,7 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
             for idx, s in enumerate(filtered):
                 imgui.table_next_row()
                 imgui.table_set_column_index(0)
-                is_tor = bool(s.meta.get("local") or "magnet:" in s.url.lower() or "torrentio" in s.provider.lower())
+                is_tor = is_torrent_source(s)
                 tag = "[P2P] " if is_tor else "[WEB] "
                 sel = idx == st.selected_idx
                 clicked, _ = imgui.selectable(
@@ -1424,7 +1448,7 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
                 imgui.table_set_column_index(2)
                 imgui.text(s.meta.get("language", "en").upper())
                 imgui.table_set_column_index(3)
-                imgui.text_colored(vec4(pal.text_muted), s.meta.get("info", ""))
+                imgui.text_colored(vec4(pal.text_muted), _format_source_info(s.meta.get("info", "")))
             imgui.end_table()
     imgui.end_child()
 
@@ -1441,7 +1465,7 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
             imgui.separator()
             imgui.spacing()
 
-            fn = cur.meta.get("filename") or cur.meta.get("info") or tr("no_filename")
+            fn = _format_source_info(cur.meta.get("filename") or cur.meta.get("info") or tr("no_filename"))
             imgui.text_colored(vec4(pal.text_muted), tr("detail_filename_label"))
             imgui.push_text_wrap_pos(0.0)
             imgui.text(fn)
@@ -1744,6 +1768,11 @@ def _render_settings_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPa
 
         elif s.active_tab == 2:
             def _tor_engine():
+                _setting_row_split(
+                    tr("set_torrentio_enable"), pal, fonts, 46.0,
+                    lambda: setattr(s, "torrentio_enabled", toggle_switch("tor_en", s.torrentio_enabled, pal)),
+                )
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
                 _setting_row_split(
                     tr("set_torrent_engine"), pal, fonts, ctrl_col_w,
                     lambda: setattr(s, "torrent_engine", segmented_control("teng", s.torrent_engine, [("qbittorrent", "qBittorrent"), ("webtorrent", "WebTorrent")], pal, ctrl_col_w)),

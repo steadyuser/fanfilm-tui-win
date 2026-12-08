@@ -66,6 +66,117 @@ class PosterRenderable:
         else:
             yield ""
 
+def is_torrent_source(source) -> bool:
+    """Return True if *source* is a P2P torrent / magnet / Torrentio / SeaDex entry."""
+    meta = getattr(source, "meta", None)
+    if hasattr(meta, "get"):
+        local = meta.get("local")
+        url_val = getattr(source, "url", "") or ""
+        provider_val = getattr(source, "provider", "") or ""
+        hosting_val = getattr(source, "hosting", "") or ""
+    elif hasattr(source, "get"):
+        local = source.get("local")
+        url_val = source.get("url", "") or ""
+        provider_val = source.get("provider", "") or ""
+        hosting_val = source.get("hosting", "") or ""
+    else:
+        return False
+    url_l = str(url_val).lower()
+    prov_l = str(provider_val).lower()
+    host_l = str(hosting_val).lower()
+    return bool(
+        local
+        or "magnet:" in url_l
+        or "torrentio" in prov_l
+        or "seadex" in prov_l
+        or host_l in ("torrent", "p2p")
+    )
+
+
+def prepare_scraping_query(item):
+    """Resolve full metadata (including show IMDb/TVDB & anime keywords) and build ``sources.get_sources`` args."""
+    from cdefs import const
+    from lib.defs import MediaRef
+    from lib.ff.info import ffinfo
+
+    ffitem = item
+    if getattr(ffitem, "is_anilist", False):
+        from lib.api.anilist import resolve_anilist_to_tmdb
+
+        if ffitem.ref.is_movie:
+            from lib.api.anilist import _fetch_anizip_mappings, get_reverse_fribb_index
+
+            anizip = _fetch_anizip_mappings(ffitem.anilist_id)
+            tmdb_id = (anizip.get("mappings") or {}).get("themoviedb_id") if anizip else None
+            if not tmdb_id:
+                mapped = get_reverse_fribb_index().get(ffitem.anilist_id)
+                if mapped:
+                    tmdb_id = mapped["tmdb_id"]
+            if tmdb_id:
+                real_ffitem = ffinfo.find_item(
+                    MediaRef.from_tmdb("movie", int(tmdb_id)),
+                    details=const.sources.info_details,
+                )
+                if real_ffitem:
+                    ffitem = real_ffitem
+        else:
+            resolved = resolve_anilist_to_tmdb(ffitem.anilist_id, ffitem.episode)
+            if resolved:
+                tid, ts, te, _ = resolved
+                real_ffitem = ffinfo.find_item(
+                    MediaRef.from_tmdb("show", int(tid), season=ts, episode=te),
+                    details=const.sources.info_details,
+                )
+                if real_ffitem:
+                    ffitem = real_ffitem
+
+        anime_tags = [const.sources.check_anime, "210024"]
+        for target in (ffitem, getattr(ffitem, "show_item", None)):
+            if target is not None:
+                kw = list(getattr(target, "keywords", None) or [])
+                for tag in anime_tags:
+                    if tag not in kw:
+                        kw.append(tag)
+                target.keywords = kw
+    else:
+        ffitem = (
+            ffinfo.find_item(item.ref, details=const.sources.info_details)
+            or ffinfo.get_item(item.ref, details=const.sources.info_details)
+            or ffinfo.get_item(item.ref)
+            or item
+        )
+
+    if ffitem.ref.is_episode and not getattr(ffitem, "show_item", None) and ffitem.ref.ffid:
+        ffitem.show_item = ffinfo.find_item(
+            MediaRef.tvshow(ffitem.ref.ffid),
+            details=const.sources.info_details,
+        )
+    if getattr(ffitem, "season_item", None) or getattr(ffitem, "show_item", None):
+        ffitem.copy_from(getattr(ffitem, "season_item", None), getattr(ffitem, "show_item", None))
+
+    itype = "show" if (ffitem.ref.is_episode or ffitem.ref.is_show) else "movie"
+    sh_item = ffitem.show_item if itype == "show" and getattr(ffitem, "show_item", None) else ffitem
+    sh_vtag = sh_item.getVideoInfoTag()
+    ep_vtag = ffitem.getVideoInfoTag()
+    en_title = sh_vtag.getEnglishTitle() or sh_vtag.getOriginalTitle() or sh_item.title
+    local_title = sh_vtag.getTitle() or sh_item.title
+
+    query = {
+        "title": en_title,
+        "localtitle": local_title,
+        "originalname": sh_vtag.getOriginalTitle() or ep_vtag.getOriginalTitle(),
+        "year": sh_vtag.getYear() or ep_vtag.getYear(),
+        "imdb": sh_vtag.getUniqueID("imdb") or ep_vtag.getUniqueID("imdb"),
+        "tmdb": sh_vtag.getUniqueID("tmdb") or ep_vtag.getUniqueID("tmdb"),
+        "season": ffitem.season,
+        "episode": ffitem.episode,
+        "tvshowtitle": (sh_vtag.getEnglishTvShowTitle() or en_title) if itype == "show" else "",
+        "premiered": str(ffitem.date or sh_item.date or ""),
+        "ffitem": ffitem,
+    }
+    return ffitem, query
+
+
 def rate_source(source) -> int:
     lang = source.get('language', '').lower()
     info = source.get('info', '').lower()
@@ -106,8 +217,7 @@ def rate_source(source) -> int:
     elif '720' in qual: score += 20
     
     # Seed scoring for torrents
-    is_torrent = source.get('local') or 'magnet:' in source.get('url', '').lower() or 'torrentio' in source.get('provider', '').lower()
-    if is_torrent:
+    if is_torrent_source(source):
         seeds = None
         # Try getting seeds directly from meta
         meta = getattr(source, 'meta', None)

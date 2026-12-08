@@ -44,65 +44,11 @@ class ScrapingScreen(Screen):
     @work(thread=True)
     def run_scraping(self):
         try:
-            from lib.ff.info import ffinfo
             from lib.ff.sources import sources
-            
-            ffitem = self.item
-            if getattr(ffitem, 'is_anilist', False):
-                from lib.api.anilist import resolve_anilist_to_tmdb
-                if ffitem.ref.is_movie:
-                    from lib.api.anilist import _fetch_anizip_mappings
-                    anizip = _fetch_anizip_mappings(ffitem.anilist_id)
-                    tmdb_id = None
-                    if anizip:
-                        tmdb_id = (anizip.get('mappings') or {}).get('themoviedb_id')
-                    if not tmdb_id:
-                        from lib.api.anilist import get_reverse_fribb_index
-                        mapped = get_reverse_fribb_index().get(ffitem.anilist_id)
-                        if mapped:
-                            tmdb_id = mapped['tmdb_id']
-                            
-                    if tmdb_id:
-                        from lib.defs import MediaRef
-                        tmdb_ref = MediaRef('movie', int(tmdb_id))
-                        real_ffitem = ffinfo.get_item(tmdb_ref)
-                        if real_ffitem:
-                            ffitem = real_ffitem
-                            ffitem.keywords = ['210024']
-                else:
-                    resolved = resolve_anilist_to_tmdb(ffitem.anilist_id, ffitem.episode)
-                    if resolved:
-                        tmdb_id, tmdb_season, tmdb_episode, resolved_title = resolved
-                        from lib.defs import MediaRef
-                        tmdb_ref = MediaRef('show', tmdb_id, season=tmdb_season, episode=tmdb_episode)
-                        real_ffitem = ffinfo.get_item(tmdb_ref)
-                        if real_ffitem:
-                            ffitem = real_ffitem
-                            ffitem.keywords = ['210024']
-                            if ffitem.show_item:
-                                ffitem.show_item.keywords = ['210024']
-            else:
-                ffitem = ffinfo.get_item(self.item.ref)
-                
-            if not ffitem:
-                ffitem = self.item
-            vtag = ffitem.getVideoInfoTag()
-            itype = 'show' if (ffitem.ref.is_episode or ffitem.ref.is_show) else 'movie'
-            
-            query = {
-                'title': vtag.getEnglishTitle() or vtag.getOriginalTitle() or ffitem.title,
-                'localtitle': ffitem.title,
-                'originalname': vtag.getOriginalTitle(),
-                'year': vtag.getYear(),
-                'imdb': vtag.getUniqueID('imdb'),
-                'tmdb': vtag.getUniqueID('tmdb'),
-                'season': ffitem.season,
-                'episode': ffitem.episode,
-                'tvshowtitle': (vtag.getEnglishTvShowTitle() or ffitem.title) if itype == 'show' else '',
-                'premiered': str(ffitem.date or ''),
-                'ffitem': ffitem,
-            }
-            
+            from tui.helpers import prepare_scraping_query
+
+            ffitem, query = prepare_scraping_query(self.item)
+
             sf = sources()
             sf.getConstants(ffitem=ffitem)
             found = sf.get_sources(**query, progress_dialog=self.dialog)

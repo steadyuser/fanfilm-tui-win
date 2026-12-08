@@ -20,8 +20,10 @@ import urllib.parse
 from lib.ff.settings import settings
 from tui.helpers import (
     delete_local_progress,
+    is_torrent_source,
     load_local_progress,
     play_in_mpv,
+    prepare_scraping_query,
     rate_source,
     sanitize_title,
     save_local_progress,
@@ -138,6 +140,7 @@ class SettingsDraft:
     rpc_images: bool = True
     movie_path: str = ""
     tv_path: str = ""
+    torrentio_enabled: bool = True
     torrent_engine: str = "qbittorrent"
     torrentio_url: str = "https://torrentio.strem.fun"
     qb_url: str = "http://localhost:8080"
@@ -1271,56 +1274,9 @@ class GuiController:
 
         def _worker():
             try:
-                from lib.defs import MediaRef
-                from lib.ff.info import ffinfo
                 from lib.ff.sources import sources
 
-                ffitem = item
-                if getattr(ffitem, "is_anilist", False):
-                    from lib.api.anilist import resolve_anilist_to_tmdb
-
-                    if ffitem.ref.is_movie:
-                        from lib.api.anilist import _fetch_anizip_mappings, get_reverse_fribb_index
-
-                        anizip = _fetch_anizip_mappings(ffitem.anilist_id)
-                        tmdb_id = (anizip.get("mappings") or {}).get("themoviedb_id") if anizip else None
-                        if not tmdb_id:
-                            mapped = get_reverse_fribb_index().get(ffitem.anilist_id)
-                            if mapped:
-                                tmdb_id = mapped["tmdb_id"]
-                        if tmdb_id:
-                            real_ffitem = ffinfo.get_item(MediaRef("movie", int(tmdb_id)))
-                            if real_ffitem:
-                                ffitem = real_ffitem
-                                ffitem.keywords = ["210024"]
-                    else:
-                        resolved = resolve_anilist_to_tmdb(ffitem.anilist_id, ffitem.episode)
-                        if resolved:
-                            tid, ts, te, _ = resolved
-                            real_ffitem = ffinfo.get_item(MediaRef("show", tid, season=ts, episode=te))
-                            if real_ffitem:
-                                ffitem = real_ffitem
-                                ffitem.keywords = ["210024"]
-                                if ffitem.show_item:
-                                    ffitem.show_item.keywords = ["210024"]
-                else:
-                    ffitem = ffinfo.get_item(item.ref) or item
-
-                vtag = ffitem.getVideoInfoTag()
-                itype = "show" if (ffitem.ref.is_episode or ffitem.ref.is_show) else "movie"
-                query_dict = {
-                    "title": vtag.getEnglishTitle() or vtag.getOriginalTitle() or ffitem.title,
-                    "localtitle": ffitem.title,
-                    "originalname": vtag.getOriginalTitle(),
-                    "year": vtag.getYear(),
-                    "imdb": vtag.getUniqueID("imdb"),
-                    "tmdb": vtag.getUniqueID("tmdb"),
-                    "season": ffitem.season,
-                    "episode": ffitem.episode,
-                    "tvshowtitle": (vtag.getEnglishTvShowTitle() or ffitem.title) if itype == "show" else "",
-                    "premiered": str(ffitem.date or ""),
-                    "ffitem": ffitem,
-                }
+                ffitem, query_dict = prepare_scraping_query(item)
                 sf = sources()
                 sf.getConstants(ffitem=ffitem)
                 found = sf.get_sources(**query_dict, progress_dialog=dialog)
@@ -1377,20 +1333,26 @@ class GuiController:
             show_diag=(settings.getString("tui.advanced_mode") == "true"),
         )
 
+    def get_source_counts(self) -> tuple[int, int, int]:
+        """Return ``(total, torrents, web)`` across all scraped sources."""
+        all_s = self.sources.all_sources
+        tor = sum(1 for s in all_s if is_torrent_source(s))
+        return len(all_s), tor, len(all_s) - tor
+
     def get_filtered_sources(self) -> list[Any]:
         st = self.sources
         out = []
         for s in st.all_sources:
-            is_torrent = bool(s.meta.get("local") or "magnet:" in s.url.lower() or "torrentio" in s.provider.lower())
+            is_torrent = is_torrent_source(s)
             if st.type_filter == "torrents" and not is_torrent:
                 continue
             if st.type_filter == "web" and is_torrent:
                 continue
 
             qual = s.meta.get("quality", "SD").lower()
-            if st.quality_filter == "1080p+" and qual not in ("1080p", "4k", "2160p"):
+            if st.quality_filter == "1080p+" and qual not in ("1080p", "1080", "1080i", "1440p", "2k", "4k", "2160p", "8k", "fhd", "uhd"):
                 continue
-            if st.quality_filter == "720p+" and qual not in ("720p", "1080p", "4k", "2160p"):
+            if st.quality_filter == "720p+" and qual not in ("720p", "720", "hd", "1080p", "1080", "1080i", "1440p", "2k", "4k", "2160p", "8k", "fhd", "uhd"):
                 continue
 
             lang = s.meta.get("language", "en").lower()
@@ -1746,8 +1708,8 @@ class GuiController:
                     if fallback_res is None:
                         fallback_res, fallback_src = res_url, src
 
-                    if lang_pref == "Polish":
-                        url_only = res_url.split("|")[0] if isinstance(res_url, str) else res_url[0].split("|")[0]
+                    url_only = res_url.split("|")[0] if isinstance(res_url, str) else res_url[0].split("|")[0]
+                    if lang_pref == "Polish" and not url_only.startswith("magnet:"):
                         headers = None
                         if isinstance(res_url, str) and "|" in res_url:
                             try:
@@ -1822,6 +1784,7 @@ class GuiController:
         s.rpc_images = settings.getString("tui.discord_show_images") != "false"
         s.movie_path = settings.getString("movie.download.path") or ""
         s.tv_path = settings.getString("tv.download.path") or ""
+        s.torrentio_enabled = settings.getString("torrentio.enabled") != "false"
         s.torrent_engine = settings.getString("torrent.engine") or "qbittorrent"
         s.torrentio_url = settings.getString("torrentio.base_url") or "https://torrentio.strem.fun"
         s.qb_url = settings.getString("qbittorrent.url") or "http://localhost:8080"
@@ -1859,6 +1822,7 @@ class GuiController:
             settings.set("movie.download.path", s.movie_path.strip())
         if s.tv_path.strip():
             settings.set("tv.download.path", s.tv_path.strip())
+        settings.set("torrentio.enabled", "true" if s.torrentio_enabled else "false")
         settings.set("torrent.engine", s.torrent_engine)
         settings.set("torrentio.base_url", s.torrentio_url.strip() or "https://torrentio.strem.fun")
         settings.set("qbittorrent.url", s.qb_url.strip() or "http://localhost:8080")

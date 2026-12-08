@@ -99,8 +99,7 @@ class SourceSelectScreen(LocalizedBindingsMixin, Screen):
         # Filter out dead torrents (seeds = 0) upfront
         clean_sources = []
         for s in sources_list:
-            is_torrent = s.meta.get('local', False) or 'magnet:' in s.url.lower() or 'torrentio' in s.provider.lower()
-            if is_torrent:
+            if is_torrent_source(s):
                 seeds = s.meta.get('seeds')
                 if seeds is not None:
                     try:
@@ -130,10 +129,7 @@ class SourceSelectScreen(LocalizedBindingsMixin, Screen):
         self.active_sort = "default"         # default / seeds / size
 
         # Compute initial totals
-        self.total_torrents = sum(
-            1 for s in self.sources_list 
-            if s.meta.get('local', False) or 'magnet:' in s.url.lower() or 'torrentio' in s.provider.lower()
-        )
+        self.total_torrents = sum(1 for s in self.sources_list if is_torrent_source(s))
         self.total_web = len(self.sources_list) - self.total_torrents
 
     def compose(self) -> ComposeResult:
@@ -236,7 +232,7 @@ class SourceSelectScreen(LocalizedBindingsMixin, Screen):
         filtered = []
         for s in self.sources_list:
             # 1. Type filter
-            is_torrent = s.meta.get('local', False) or 'magnet:' in s.url.lower() or 'torrentio' in s.provider.lower()
+            is_torrent = is_torrent_source(s)
             if self.active_type_filter == 'torrents' and not is_torrent:
                 continue
             if self.active_type_filter == 'web' and is_torrent:
@@ -291,7 +287,7 @@ class SourceSelectScreen(LocalizedBindingsMixin, Screen):
                 return 0
             filtered.sort(key=get_size_bytes, reverse=True)
         else:
-            from tui.helpers import rate_source
+            from tui.helpers import is_torrent_source, rate_source
             filtered.sort(key=rate_source, reverse=True)
 
         self.filtered_sources = filtered
@@ -306,7 +302,7 @@ class SourceSelectScreen(LocalizedBindingsMixin, Screen):
             qual = s.meta.get('quality', 'UNK')
             info = s.meta.get('info', '')
             
-            is_torrent = s.meta.get('local', False) or 'magnet:' in s.url.lower() or 'torrentio' in s.provider.lower()
+            is_torrent = is_torrent_source(s)
             if is_torrent:
                 provider_styled = f"[green]⚡ {s.provider}[/green]"
             else:
@@ -342,7 +338,7 @@ class SourceSelectScreen(LocalizedBindingsMixin, Screen):
         hosting = source.hosting.upper()
         info = source.meta.get('info', '')
 
-        is_torrent = source.meta.get('local', False) or 'magnet:' in source.url.lower() or 'torrentio' in source.provider.lower()
+        is_torrent = is_torrent_source(source)
         if is_torrent:
             type_str = "[green]Torrent (P2P)[/green]"
         else:
