@@ -232,7 +232,12 @@ class FanFilmApp(App):
             settings.set("qbittorrent.password", "")
 
         if not settings.getString("movie.download.path") or not settings.getString("tv.download.path"):
-            path = os.path.abspath("./downloads")
+            from pathlib import Path
+            from tui.environment import REPO_ROOT
+            if (REPO_ROOT / "plugin.video").is_dir():
+                path = str((REPO_ROOT / "downloads").resolve())
+            else:
+                path = str((Path.home() / "Downloads" / "FanFilm").resolve())
             os.makedirs(path, exist_ok=True)
             settings.set("movie.download.path", path)
             settings.set("tv.download.path", path)

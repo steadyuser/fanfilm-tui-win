@@ -1,2 +1,0 @@
-[console_scripts]
-fanfilm-tui = fanfilm_tui:main

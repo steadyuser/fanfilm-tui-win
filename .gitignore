@@ -1,6 +1,12 @@
 .venv/
 __pycache__/
 *.pyc
+*.pyo
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
 fanfilm_tui.log
 download/
 downloads_test/

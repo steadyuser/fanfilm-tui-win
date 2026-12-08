@@ -139,7 +139,11 @@ def play_in_mpv(resolved_url, title="", start_time=0):
         if url.startswith("isa+"):
             url = url[4:]
         
-        cmd = ["mpv"]
+        from tui.external_tools import find_tool
+        mpv = find_tool("mpv")
+        if not mpv:
+            return None
+        cmd = [mpv]
         if start_time > 10:
             cmd.append(f"--start={int(start_time)}")
 

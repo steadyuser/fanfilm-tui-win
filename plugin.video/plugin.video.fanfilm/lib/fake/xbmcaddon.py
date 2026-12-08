@@ -75,6 +75,10 @@ class Addon:
             path = Path(__file__).parent.parent.parent.parent / self._id
             if path.exists():
                 return path
+            if self._id == 'script.module.resolveurl':
+                packaged = Path(__file__).parent.parent.parent.parent / 'fanfilm_resolveurl'
+                if packaged.exists():
+                    return packaged
             return fake_api.KODI_PATH / 'addons' / self._id
         return Path(__file__).parent.parent.parent
 
