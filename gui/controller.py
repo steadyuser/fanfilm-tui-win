@@ -168,9 +168,13 @@ class GuiController:
         # Runtime services
         self.cf_server = None
         self.discord_rpc = None
-        self.theme_name = "fanfilm-crimson"
+        self.theme_name = "fanfilm-purple"
         self.view_mode = "grid"  # grid | list
         self.anime_mode = False
+        self.last_watched_entries: list[tuple[Any, float]] = []
+        self.shelf_popular: list[Any] = []
+        self.shelf_top_rated: list[Any] = []
+        self.shelf_scroll_targets: dict[str, float] = {}
 
         # Catalog navigation
         self.section = "menu-trending"
@@ -269,7 +273,7 @@ class GuiController:
         self.setup_settings()
 
         raw_theme = settings.getString("tui.theme")
-        self.theme_name = raw_theme if raw_theme in ("fanfilm-crimson", "fanfilm-blue", "fanfilm-purple") else "fanfilm-crimson"
+        self.theme_name = raw_theme if raw_theme in ("fanfilm-purple", "fanfilm-gold", "fanfilm-crimson") else "fanfilm-purple"
 
         rpc_enabled = settings.getString("tui.discord_rpc_enabled") != "false"
         rpc_client_id = settings.getString("tui.discord_client_id") or "1517667151920496821"
@@ -277,6 +281,7 @@ class GuiController:
         self.discord_rpc.start()
 
         self.load_genre_map()
+        self.refresh_last_watched()
         self.select_section("menu-trending")
         if os.environ.get("FANFILM_NO_UPDATE_CHECK") != "1":
             self.check_updates_async(manual=False)
@@ -306,7 +311,7 @@ class GuiController:
         if not settings.getString("tui.update_check_enabled"):
             settings.set("tui.update_check_enabled", "true")
         if not settings.getString("tui.theme"):
-            settings.set("tui.theme", "fanfilm-crimson")
+            settings.set("tui.theme", "fanfilm-purple")
         if not settings.getString("tui.poster.type"):
             settings.set("tui.poster.type", "auto")
         if not settings.getString("tui.discord_rpc_enabled"):
@@ -483,14 +488,14 @@ class GuiController:
 
         Thread(target=_worker, daemon=True, name="GuiGenreMap").start()
 
-    def get_genre_string(self, item: Any) -> str:
+    def get_genre_list(self, item: Any, limit: int = 3) -> list[str]:
         if item is None or isinstance(item, dict):
-            return tr("unknown")
+            return []
         gmap = get_genre_map()
 
-        def _extract(it):
+        def _extract(it) -> list[str]:
             if it is None:
-                return None
+                return []
             if hasattr(it, "genres") and it.genres:
                 names = []
                 for g in it.genres:
@@ -500,18 +505,22 @@ class GuiController:
                         names.append(str(g["name"]))
                     else:
                         names.append(str(g))
-                return ", ".join(names[:2]) if names else None
+                return names[:limit]
             if hasattr(it, "getVideoInfoTag"):
                 g_list = it.getVideoInfoTag().getGenre()
                 if g_list:
-                    return ", ".join(g_list[:2])
-            return None
+                    return list(g_list[:limit])
+            return []
 
         res = _extract(item)
         if not res and hasattr(item, "show_item") and item.show_item:
             res = _extract(item.show_item)
-        if res:
-            return res
+        return res
+
+    def get_genre_string(self, item: Any) -> str:
+        names = self.get_genre_list(item, limit=2)
+        if names:
+            return ", ".join(names)
         if hasattr(item, "ref") and (getattr(item.ref, "is_season", False) or getattr(item.ref, "is_episode", False)):
             try:
                 from lib.ff.info import ffinfo
@@ -519,9 +528,9 @@ class GuiController:
 
                 tv_item = ffinfo.get_item(MediaRef("show", item.ref.ffid))
                 if tv_item:
-                    res = _extract(tv_item)
-                    if res:
-                        return res
+                    names = self.get_genre_list(tv_item, limit=2)
+                    if names:
+                        return ", ".join(names)
             except Exception:
                 pass
         return tr("unknown")
@@ -617,10 +626,71 @@ class GuiController:
 
         if section_id in ("menu-trending", "menu-popular", "menu-top-rated"):
             self._spawn_catalog_fetch(section_id, gen, page=1)
+            if section_id == "menu-trending":
+                self._spawn_home_secondary_shelves(gen)
         elif section_id == "menu-genres":
             self._spawn_genres_fetch(gen)
         elif section_id == "menu-progress":
             self._spawn_progress_fetch(gen)
+
+    def refresh_last_watched(self) -> None:
+        def _worker():
+            try:
+                from lib.defs import MediaRef
+                from lib.ff.info import ffinfo
+
+                raw = load_local_progress()
+                rows = []
+                for ref_str, data in raw.items():
+                    try:
+                        ref = MediaRef.from_slash_string(ref_str)
+                        if ref:
+                            it = ffinfo.get_item(ref)
+                            if it:
+                                pct = max(0.0, min(1.0, float(data.get("percent", 0)) / 100.0))
+                                rows.append((it, pct, float(data.get("updated_at", 0))))
+                    except Exception:
+                        pass
+                rows.sort(key=lambda r: r[2], reverse=True)
+                entries = [(r[0], r[1]) for r in rows[:12]]
+                self.post(lambda: setattr(self, "last_watched_entries", entries))
+            except Exception:
+                pass
+
+        Thread(target=_worker, daemon=True, name="GuiLastWatched").start()
+
+    def _spawn_home_secondary_shelves(self, gen: int) -> None:
+        self.shelf_popular = []
+        self.shelf_top_rated = []
+
+        def _worker():
+            try:
+                if self.anime_mode:
+                    from lib.api.anilist import get_popular_anime, get_top_rated_anime
+
+                    pop = get_popular_anime(page=1)
+                    top = get_top_rated_anime(page=1)
+                else:
+                    from lib.ff.tmdb import tmdb
+
+                    pm = list(tmdb.discover_list("movie", "popular", page=1))[:10]
+                    ps = list(tmdb.discover_list("show", "popular", page=1))[:10]
+                    pop = [x for pair in zip(pm, ps) for x in pair]
+                    tm = list(tmdb.discover_list("movie", "top_rated", page=1))[:10]
+                    ts = list(tmdb.discover_list("show", "top_rated", page=1))[:10]
+                    top = [x for pair in zip(tm, ts) for x in pair]
+
+                def _apply():
+                    if gen != self.section_gen:
+                        return
+                    self.shelf_popular = pop
+                    self.shelf_top_rated = top
+
+                self.post(_apply)
+            except Exception:
+                pass
+
+        Thread(target=_worker, daemon=True, name="GuiHomeShelves").start()
 
     def _set_rpc(self, state_txt: str, details_txt: str, **kwargs) -> None:
         if self.discord_rpc:
@@ -1016,14 +1086,16 @@ class GuiController:
         Thread(target=_worker, daemon=True, name="GuiRomanize").start()
 
     def request_delete_progress(self, item: Any) -> None:
-        if self.section != "menu-progress" or not item or not hasattr(item, "ref"):
+        if not item or not hasattr(item, "ref"):
             return
         title = sanitize_title(item.title)
 
         def _do_delete():
             delete_local_progress(str(item.ref))
             self.notify(tr("removed_progress", title=title), severity="info")
-            self.select_section("menu-progress")
+            self.refresh_last_watched()
+            if self.section == "menu-progress":
+                self.select_section("menu-progress")
 
         self.confirm = ConfirmModalState(
             open=True,
@@ -1551,6 +1623,7 @@ class GuiController:
 
         def _done():
             self.stream.open = False
+            self.refresh_last_watched()
             if next_item:
                 show_title = next_item.vtag.getTvShowTitle() or next_item.title
                 self.confirm = ConfirmModalState(
@@ -1697,7 +1770,7 @@ class GuiController:
         s.ui_lang = get_ui_lang()
         s.providers_lang = settings.getString("providers.lang") or "Polish+English"
         tval = settings.getString("tui.theme")
-        s.theme = tval if tval in ("fanfilm-crimson", "fanfilm-blue", "fanfilm-purple") else "fanfilm-crimson"
+        s.theme = tval if tval in ("fanfilm-purple", "fanfilm-gold", "fanfilm-crimson") else "fanfilm-purple"
         s.advanced_mode = settings.getString("tui.advanced_mode") == "true"
         s.anime_title_lang = settings.getString("tui.anime_title_lang") or "romaji"
         s.discord_enabled = settings.getString("tui.discord_rpc_enabled") != "false"
