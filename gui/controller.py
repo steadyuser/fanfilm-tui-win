@@ -123,9 +123,10 @@ class DownloadModalState:
 @dataclass
 class SettingsDraft:
     open: bool = False
+    active_tab: int = 0
     ui_lang: str = "en"
     providers_lang: str = "Polish+English"
-    theme: str = "fanfilm-crimson"
+    theme: str = "fanfilm-purple"
     advanced_mode: bool = False
     anime_title_lang: str = "romaji"
     discord_enabled: bool = True
@@ -496,20 +497,59 @@ class GuiController:
         def _extract(it) -> list[str]:
             if it is None:
                 return []
-            if hasattr(it, "genres") and it.genres:
-                names = []
-                for g in it.genres:
-                    if isinstance(g, int):
-                        names.append(gmap.get(g) or self.genre_map_cache.get(g, str(g)))
-                    elif isinstance(g, dict) and "name" in g:
-                        names.append(str(g["name"]))
-                    else:
-                        names.append(str(g))
-                return names[:limit]
             if hasattr(it, "getVideoInfoTag"):
-                g_list = it.getVideoInfoTag().getGenre()
-                if g_list:
-                    return list(g_list[:limit])
+                raw_g = it.getVideoInfoTag().getGenre()
+                if raw_g:
+                    if isinstance(raw_g, list):
+                        clean = [str(g).strip() for g in raw_g if str(g).strip() and str(g).strip() not in ("Nieznany", "Unknown")]
+                        if clean:
+                            return clean[:limit]
+                    elif isinstance(raw_g, str):
+                        val = raw_g.strip()
+                        if val and val not in ("Nieznany", "Unknown"):
+                            parts = [p.strip() for p in val.replace(" / ", ",").split(",") if p.strip()]
+                            if parts:
+                                return parts[:limit]
+
+            sd = getattr(it, "source_data", None)
+            if isinstance(sd, dict):
+                genre_ids = sd.get("genre_ids")
+                if isinstance(genre_ids, list) and genre_ids:
+                    names = []
+                    for gid in genre_ids:
+                        igid = int(gid) if isinstance(gid, str) and gid.isdigit() else gid
+                        name = gmap.get(gid) or gmap.get(igid) or self.genre_map_cache.get(igid)
+                        if name:
+                            names.append(str(name))
+                    if names:
+                        return names[:limit]
+                genres_list = sd.get("genres")
+                if isinstance(genres_list, list) and genres_list:
+                    names = []
+                    for g in genres_list:
+                        if isinstance(g, dict) and g.get("name"):
+                            names.append(str(g["name"]))
+                        elif isinstance(g, int):
+                            name = gmap.get(g) or self.genre_map_cache.get(g)
+                            if name:
+                                names.append(str(name))
+                    if names:
+                        return names[:limit]
+
+            raw_attr = getattr(it, "genres", None)
+            if isinstance(raw_attr, list) and raw_attr:
+                names = []
+                for g in raw_attr:
+                    if isinstance(g, int):
+                        name = gmap.get(g) or self.genre_map_cache.get(g)
+                        if name:
+                            names.append(str(name))
+                    elif isinstance(g, dict) and g.get("name"):
+                        names.append(str(g["name"]))
+                    elif g:
+                        names.append(str(g))
+                if names:
+                    return names[:limit]
             return []
 
         res = _extract(item)

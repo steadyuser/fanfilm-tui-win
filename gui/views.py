@@ -1,7 +1,8 @@
-"""Cinema Hero Stage, Slim Icon Rail, Shelf Carousels, and Modals for FanFilm Desktop."""
+"""Cinema Hero Stage, Slim Icon Rail, Shelf Carousels, and Custom Modals for FanFilm Desktop."""
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from imgui_bundle import icons_fontawesome_6 as fa, imgui
@@ -17,6 +18,12 @@ from gui.theme import (
     draw_backdrop_cover,
     draw_pill,
     end_primary_button_style,
+    pop_font_if,
+    push_font_sized,
+    segmented_control,
+    setting_card,
+    styled_dropdown,
+    toggle_switch,
     u32,
     vec4,
 )
@@ -25,13 +32,22 @@ from tui.i18n import tr
 from tui.trackers import dl_tracker
 
 
+_LOCKED_CHILD_FLAGS = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+_MODAL_STATIC_FLAGS = (
+    imgui.WindowFlags_.no_title_bar
+    | imgui.WindowFlags_.no_resize
+    | imgui.WindowFlags_.no_scrollbar
+    | imgui.WindowFlags_.no_scroll_with_mouse
+)
+
+
 def render_main_window(
     ctrl: GuiController,
     textures: PosterTextureCache,
     pal: ThemePalette,
     fonts: FontPack,
 ) -> None:
-    """Render the slim icon rail, full-bleed Hero Stage, shelves/grid, and modals."""
+    """Render the locked left icon rail, Hero Stage + shelves/grid, and modals."""
     if ctrl.alert_message:
         imgui.open_popup("##alert_modal")
     elif ctrl.confirm.open:
@@ -53,7 +69,7 @@ def render_main_window(
 
     rail_w = 64.0
     imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(0.0, 0.0))
-    _render_icon_rail(ctrl, pal, fonts, rail_w)
+    _render_icon_rail(ctrl, pal, rail_w)
     imgui.same_line(spacing=0.0)
 
     imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.bg))
@@ -83,19 +99,19 @@ def render_main_window(
     _render_download_progress_modal(ctrl, pal, fonts)
     _render_downloads_modal(ctrl, pal, fonts)
     _render_settings_modal(ctrl, pal, fonts)
-    _render_confirm_modal(ctrl, pal)
-    _render_alert_modal(ctrl, pal)
+    _render_confirm_modal(ctrl, pal, fonts)
+    _render_alert_modal(ctrl, pal, fonts)
     _render_toasts(ctrl, pal)
 
 
 # ------------------------------------------------------------------
-# Slim Left Icon Navigation Rail (64px)
+# Slim Locked Left Icon Rail (64px, non-scrollable)
 # ------------------------------------------------------------------
 
 
-def _render_icon_rail(ctrl: GuiController, pal: ThemePalette, fonts: FontPack, width: float) -> None:
+def _render_icon_rail(ctrl: GuiController, pal: ThemePalette, width: float) -> None:
     imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.rail))
-    if imgui.begin_child("##icon_rail", imgui.ImVec2(width, 0.0), imgui.ChildFlags_.none):
+    if imgui.begin_child("##icon_rail", imgui.ImVec2(width, 0.0), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
         dl = imgui.get_window_draw_list()
         win_pos = imgui.get_window_pos()
         win_h = imgui.get_window_height()
@@ -106,21 +122,20 @@ def _render_icon_rail(ctrl: GuiController, pal: ThemePalette, fonts: FontPack, w
             1.0,
         )
 
-        # Circular Logo Badge at top (like Image 1 & 2)
-        imgui.dummy(imgui.ImVec2(0.0, 16.0))
+        # Circular Logo Mark at top
+        imgui.set_cursor_pos(imgui.ImVec2((width - 36.0) * 0.5, 16.0))
         c_pos = imgui.get_cursor_screen_pos()
-        center = imgui.ImVec2(c_pos.x + width * 0.5, c_pos.y + 18.0)
+        center = imgui.ImVec2(c_pos.x + 18.0, c_pos.y + 18.0)
         dl.add_circle_filled(center, 18.0, u32((0.97, 0.98, 1.0, 1.0)), 28)
         logo_icon = fa.ICON_FA_PLAY
         lsz = imgui.calc_text_size(logo_icon)
         dl.add_text(imgui.ImVec2(center.x - lsz.x * 0.42, center.y - lsz.y * 0.5), u32(pal.rail), logo_icon)
-        imgui.set_cursor_screen_pos(imgui.ImVec2(c_pos.x + (width - 38.0) * 0.5, c_pos.y))
-        if imgui.invisible_button("##rail_logo", imgui.ImVec2(38.0, 38.0)):
+        if imgui.invisible_button("##rail_logo", imgui.ImVec2(36.0, 36.0)):
             ctrl.select_section("menu-trending")
         if imgui.is_item_hovered():
             imgui.set_tooltip(f"FanFilm v{__version__}")
 
-        imgui.dummy(imgui.ImVec2(0.0, 22.0))
+        imgui.set_cursor_pos_y(76.0)
 
         nav_items = [
             ("menu-search", fa.ICON_FA_MAGNIFYING_GLASS, tr("rpc_search")),
@@ -143,18 +158,18 @@ def _render_icon_rail(ctrl: GuiController, pal: ThemePalette, fonts: FontPack, w
             )
             _rail_icon_btn(icon, sec_id, tooltip, active, pal, width, lambda s=sec_id: ctrl.select_section(s))
 
-        # Bottom pinned actions
-        avail_y = imgui.get_content_region_avail().y
-        bottom_needed = 152.0
-        if avail_y > bottom_needed:
-            imgui.dummy(imgui.ImVec2(0.0, avail_y - bottom_needed))
+        # Bottom pinned actions placed cleanly above window edge (never overflows)
+        bottom_block_h = 3 * 40.0 + 30.0
+        target_y = max(imgui.get_cursor_pos_y() + 8.0, win_h - bottom_block_h)
+        imgui.set_cursor_pos_y(target_y)
 
         mode_icon = fa.ICON_FA_DRAGON if ctrl.anime_mode else fa.ICON_FA_TV
         mode_tip = tr("menu_mode_anime") if ctrl.anime_mode else tr("menu_mode_normal")
         _rail_icon_btn(mode_icon, "rail-mode", mode_tip, ctrl.anime_mode, pal, width, ctrl.toggle_anime_mode)
 
-        dl_active = ctrl.downloads_open or (dl_tracker.state not in ("", "finished", "broken", "stopped"))
-        dl_tip = tr("downloads_title") + (f" ({dl_tracker.percent}%)" if dl_active else "")
+        has_live_dl = bool(dl_tracker.filename) and dl_tracker.state not in ("", "finished", "broken", "stopped")
+        dl_active = ctrl.downloads_open or ctrl.dl_modal.open or has_live_dl
+        dl_tip = tr("downloads_title") + (f" ({dl_tracker.percent}%)" if has_live_dl else "")
         _rail_icon_btn(fa.ICON_FA_DOWNLOAD, "rail-dl", dl_tip, dl_active, pal, width, lambda: setattr(ctrl, "downloads_open", True))
 
         _rail_icon_btn(fa.ICON_FA_GEAR, "rail-set", tr("settings_title"), ctrl.settings_draft.open, pal, width, ctrl.open_settings)
@@ -171,7 +186,7 @@ def _rail_icon_btn(
     rail_w: float,
     on_click,
 ) -> None:
-    btn_s = 40.0
+    btn_s = 38.0
     pad_x = (rail_w - btn_s) * 0.5
     cur = imgui.get_cursor_screen_pos()
     imgui.set_cursor_screen_pos(imgui.ImVec2(cur.x + pad_x, cur.y))
@@ -183,13 +198,10 @@ def _rail_icon_btn(
     dl = imgui.get_window_draw_list()
     center = imgui.ImVec2(cur.x + rail_w * 0.5, cur.y + btn_s * 0.5)
     if active:
-        # Left glowing indicator bar + soft tinted icon circle (Image 1!)
-        bar_y0 = cur.y + 9.0
-        bar_y1 = cur.y + btn_s - 9.0
-        dl.add_rect_filled(imgui.ImVec2(cur.x + 2.0, bar_y0), imgui.ImVec2(cur.x + 5.5, bar_y1), u32(pal.primary), 2.0)
-        dl.add_circle_filled(center, 18.0, u32((pal.primary[0], pal.primary[1], pal.primary[2], 0.24)), 24)
+        dl.add_rect_filled(imgui.ImVec2(cur.x + 2.0, cur.y + 8.0), imgui.ImVec2(cur.x + 5.5, cur.y + btn_s - 8.0), u32(pal.primary), 2.0)
+        dl.add_circle_filled(center, 17.5, u32((pal.primary[0], pal.primary[1], pal.primary[2], 0.24)), 24)
     elif hovered:
-        dl.add_circle_filled(center, 18.0, u32((1.0, 1.0, 1.0, 0.08)), 24)
+        dl.add_circle_filled(center, 17.5, u32((1.0, 1.0, 1.0, 0.08)), 24)
 
     icon_col = pal.text if (active or hovered) else pal.text_muted
     isz = imgui.calc_text_size(icon)
@@ -197,11 +209,11 @@ def _rail_icon_btn(
 
     if clicked:
         on_click()
-    imgui.dummy(imgui.ImVec2(0.0, 4.0))
+    imgui.dummy(imgui.ImVec2(0.0, 2.0))
 
 
 # ------------------------------------------------------------------
-# Home Screen: Full-Bleed Hero Stage + Multi-Shelf Carousels
+# Home Screen: Full-Bleed Hero Stage + Non-Scrollable-Track Shelves
 # ------------------------------------------------------------------
 
 
@@ -212,23 +224,22 @@ def _render_home_cinema(
     fonts: FontPack,
 ) -> None:
     avail_w = imgui.get_content_region_avail().x
-    margin_x = 18.0
-    inner_w = max(480.0, avail_w - margin_x * 2.0)
-    hero_h = max(385.0, min(465.0, imgui.get_window_height() * 0.54))
+    margin_x = 20.0
+    inner_w = max(380.0, avail_w - margin_x * 2.0)
+    win_h = imgui.get_window_height()
+    hero_h = max(370.0, min(465.0, win_h * 0.54))
 
-    imgui.dummy(imgui.ImVec2(0.0, 10.0))
+    imgui.dummy(imgui.ImVec2(0.0, 14.0))
     imgui.set_cursor_pos_x(margin_x)
     _render_hero_stage(ctrl, textures, pal, fonts, inner_w, hero_h, show_side_cards=True)
 
-    imgui.dummy(imgui.ImVec2(0.0, 14.0))
+    imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
-    # Shelf 1: Continue Watching (landscape progress cards)
     if ctrl.last_watched_entries:
         imgui.set_cursor_pos_x(margin_x)
         _render_continue_shelf(ctrl, textures, pal, fonts, inner_w)
-        imgui.dummy(imgui.ImVec2(0.0, 16.0))
+        imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
-    # Shelf 2: Trending Now
     filtered_trending = [it for _, it in ctrl.filtered_items()]
     imgui.set_cursor_pos_x(margin_x)
     _render_poster_shelf(
@@ -242,11 +253,9 @@ def _render_home_cinema(
         avail_w=inner_w,
         on_header_click=lambda: ctrl.select_section("menu-popular"),
     )
-    imgui.dummy(imgui.ImVec2(0.0, 16.0))
+    imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
-    # Shelf 3: Popular & Noteworthy
     if ctrl.shelf_popular:
-        pop_filtered = _filter_item_list(ctrl.shelf_popular, ctrl.media_filter)
         imgui.set_cursor_pos_x(margin_x)
         _render_poster_shelf(
             ctrl,
@@ -255,15 +264,13 @@ def _render_home_cinema(
             fonts,
             shelf_id="shelf_popular",
             title=tr("new_noteworthy"),
-            items=pop_filtered,
+            items=_filter_item_list(ctrl.shelf_popular, ctrl.media_filter),
             avail_w=inner_w,
             on_header_click=lambda: ctrl.select_section("menu-popular"),
         )
-        imgui.dummy(imgui.ImVec2(0.0, 16.0))
+        imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
-    # Shelf 4: Top Rated
     if ctrl.shelf_top_rated:
-        top_filtered = _filter_item_list(ctrl.shelf_top_rated, ctrl.media_filter)
         imgui.set_cursor_pos_x(margin_x)
         _render_poster_shelf(
             ctrl,
@@ -272,11 +279,11 @@ def _render_home_cinema(
             fonts,
             shelf_id="shelf_top",
             title=tr("top_rated_now"),
-            items=top_filtered,
+            items=_filter_item_list(ctrl.shelf_top_rated, ctrl.media_filter),
             avail_w=inner_w,
             on_header_click=lambda: ctrl.select_section("menu-top-rated"),
         )
-        imgui.dummy(imgui.ImVec2(0.0, 24.0))
+    imgui.dummy(imgui.ImVec2(0.0, 26.0))
 
 
 def _filter_item_list(items: list[Any], media_filter: str) -> list[Any]:
@@ -301,60 +308,72 @@ def _render_hero_stage(
     width: float,
     height: float,
     show_side_cards: bool = True,
+    show_top_bar: bool = True,
 ) -> None:
     hero_item = ctrl.selected_item or (ctrl.items[0] if ctrl.items else None)
-    p0 = imgui.get_cursor_screen_pos()
-    p1 = imgui.ImVec2(p0.x + width, p0.y + height)
-    dl = imgui.get_window_draw_list()
-
     backdrop_url = ""
     if hero_item and hasattr(hero_item, "getArt"):
         backdrop_url = hero_item.getArt("fanart") or hero_item.getArt("landscape") or hero_item.getArt("poster") or ""
     tex = textures.get(backdrop_url) if backdrop_url else None
 
-    draw_backdrop_cover(dl, p0, p1, tex, pal, rounding=16.0)
-    dl.add_rect(p0, p1, u32((1.0, 1.0, 1.0, 0.08)), 16.0, 1.0)
+    # Use transparent child_bg so backdrop artwork & gradients drawn inside hero show through!
+    imgui.push_style_color(imgui.Col_.child_bg, vec4((0.0, 0.0, 0.0, 0.0)))
+    if imgui.begin_child("##hero_stage_inner", imgui.ImVec2(width, height), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
+        p0 = imgui.get_window_pos()
+        p1 = imgui.ImVec2(p0.x + width, p0.y + height)
+        dl = imgui.get_window_draw_list()
+        draw_backdrop_cover(dl, p0, p1, tex, pal, rounding=16.0)
+        dl.add_rect(p0, p1, u32((1.0, 1.0, 1.0, 0.08)), 16.0, 1.0)
+        if show_top_bar:
+            # Measure top controls row width so Search + Filter Pills NEVER clip in narrow windows
+            mode_txt = tr("badge_mode_anime") if ctrl.anime_mode else tr("badge_mode_normal")
+            filter_defs = (("all", tr("bind_all")), ("movie", tr("bind_movies")), ("show", tr("bind_shows")))
+            ctrl_est_w = sum(imgui.calc_text_size(lbl).x + 24.0 + 4.0 for _, lbl in filter_defs)
+            ctrl_est_w += imgui.calc_text_size(mode_txt).x + 24.0 + 6.0 + 34.0
 
-    if imgui.begin_child("##hero_stage_inner", imgui.ImVec2(width, height), imgui.ChildFlags_.none, imgui.WindowFlags_.no_scrollbar):
-        # Floating Top Bar inside Hero Stage (Pill Search on Left, Mode/Filter/Icons on Right)
-        imgui.set_cursor_pos(imgui.ImVec2(22.0, 18.0))
-        _render_hero_search_pill(ctrl, pal, 270.0)
+            compact_top = width < (ctrl_est_w + 320.0)
+            search_w = min(290.0, max(180.0, width - 48.0)) if compact_top else min(300.0, max(240.0, width - ctrl_est_w - 64.0))
 
-        # Top-right Mode + Filter + Quick Utility Circle Buttons (measured dynamically for EN/PL)
-        mode_txt = tr("badge_mode_anime") if ctrl.anime_mode else tr("badge_mode_normal")
-        filter_defs = (("all", tr("bind_all")), ("movie", tr("bind_movies")), ("show", tr("bind_shows")))
-        pad_x = 24.0
-        est_w = sum(imgui.calc_text_size(lbl).x + pad_x + 4.0 for _, lbl in filter_defs)
-        est_w += imgui.calc_text_size(mode_txt).x + pad_x + 6.0 + 34.0
-        imgui.same_line()
-        imgui.set_cursor_pos(imgui.ImVec2(max(305.0, width - est_w - 20.0), 18.0))
-        _render_hero_top_controls(ctrl, pal)
+            imgui.set_cursor_pos(imgui.ImVec2(24.0, 18.0))
+            _render_hero_search_pill(ctrl, pal, search_w)
 
-        # Right Floating "Last Watched" / Featured Cards Stack (Images 1 & 2)
-        side_cards_w = 216.0 if (show_side_cards and width >= 840.0) else 0.0
+            if compact_top:
+                imgui.set_cursor_pos(imgui.ImVec2(24.0, 58.0))
+                _render_hero_top_controls(ctrl, pal, show_settings=True)
+                top_reserve = 104.0
+            else:
+                imgui.same_line()
+                imgui.set_cursor_pos(imgui.ImVec2(width - ctrl_est_w - 22.0, 18.0))
+                _render_hero_top_controls(ctrl, pal, show_settings=True)
+                top_reserve = 74.0
+        else:
+            top_reserve = 14.0
+
+        # Right Floating "Last Watched" Stack (only when width gives plenty of room)
+        side_cards_w = 220.0 if (show_side_cards and width >= 860.0) else 0.0
         if side_cards_w > 0:
-            _render_hero_side_cards(ctrl, textures, pal, fonts, width - side_cards_w - 22.0, 74.0, side_cards_w)
+            _render_hero_side_cards(ctrl, textures, pal, fonts, width - side_cards_w - 24.0, top_reserve, side_cards_w)
 
-        # Left Hero Metadata Overlay
-        meta_max_w = max(320.0, width - side_cards_w - 80.0)
+        meta_w = max(240.0, width - (side_cards_w + 40.0 if side_cards_w > 0 else 0.0) - 52.0)
         if hero_item:
-            _render_hero_metadata(ctrl, pal, fonts, hero_item, 24.0, height, meta_max_w)
+            _render_hero_metadata(ctrl, pal, fonts, hero_item, 24.0, height, meta_w, min_top=top_reserve)
         else:
             msg = tr("loading") if ctrl.is_loading else tr("meta_empty_hint")
-            imgui.set_cursor_pos(imgui.ImVec2(28.0, height * 0.55))
-            if fonts.title:
-                imgui.push_font(fonts.title, 0.0)
+            imgui.set_cursor_pos(imgui.ImVec2(28.0, height * 0.54))
+            pushed = push_font_sized(fonts.title, fonts.size_title)
             imgui.text_colored(vec4(pal.text_muted), msg)
-            if fonts.title:
-                imgui.pop_font()
+            pop_font_if(pushed)
     imgui.end_child()
+    imgui.pop_style_color()
 
 
 def _render_hero_search_pill(ctrl: GuiController, pal: ThemePalette, width: float) -> None:
-    imgui.push_style_color(imgui.Col_.frame_bg, vec4(pal.glass))
-    imgui.push_style_color(imgui.Col_.frame_bg_hovered, vec4((1.0, 1.0, 1.0, 0.22)))
-    imgui.push_style_color(imgui.Col_.frame_bg_active, vec4((1.0, 1.0, 1.0, 0.25)))
+    imgui.push_style_color(imgui.Col_.frame_bg, vec4((0.055, 0.066, 0.106, 0.84)))
+    imgui.push_style_color(imgui.Col_.frame_bg_hovered, vec4((0.090, 0.106, 0.168, 0.92)))
+    imgui.push_style_color(imgui.Col_.frame_bg_active, vec4((0.106, 0.125, 0.196, 0.96)))
+    imgui.push_style_color(imgui.Col_.border, vec4((1.0, 1.0, 1.0, 0.16)))
     imgui.push_style_var(imgui.StyleVar_.frame_rounding, 18.0)
+    imgui.push_style_var(imgui.StyleVar_.frame_border_size, 1.0)
     imgui.push_style_var(imgui.StyleVar_.frame_padding, imgui.ImVec2(14.0, 8.0))
     imgui.set_next_item_width(width)
     if imgui.is_key_chord_pressed(imgui.Key.mod_ctrl | imgui.Key.f):
@@ -366,18 +385,19 @@ def _render_hero_search_pill(ctrl: GuiController, pal: ThemePalette, width: floa
         imgui.InputTextFlags_.enter_returns_true,
     )
     ctrl.search_input = new_q
-    imgui.pop_style_var(2)
-    imgui.pop_style_color(3)
+    imgui.pop_style_var(3)
+    imgui.pop_style_color(4)
     if submitted and ctrl.search_input.strip():
         ctrl.submit_search(ctrl.search_input)
 
 
-def _render_hero_top_controls(ctrl: GuiController, pal: ThemePalette) -> None:
+def _render_hero_top_controls(ctrl: GuiController, pal: ThemePalette, show_settings: bool = True) -> None:
     imgui.push_style_var(imgui.StyleVar_.frame_rounding, 16.0)
-    imgui.push_style_color(imgui.Col_.button, vec4(pal.glass))
-    imgui.push_style_color(imgui.Col_.button_hovered, vec4((1.0, 1.0, 1.0, 0.24)))
+    imgui.push_style_var(imgui.StyleVar_.frame_border_size, 1.0)
+    imgui.push_style_color(imgui.Col_.border, vec4((1.0, 1.0, 1.0, 0.16)))
+    imgui.push_style_color(imgui.Col_.button, vec4((0.055, 0.066, 0.106, 0.82)))
+    imgui.push_style_color(imgui.Col_.button_hovered, vec4((0.110, 0.130, 0.200, 0.92)))
 
-    # All / Movies / Shows compact pills
     for fkey, flbl in (("all", tr("bind_all")), ("movie", tr("bind_movies")), ("show", tr("bind_shows"))):
         active = ctrl.media_filter == fkey
         if active:
@@ -391,13 +411,14 @@ def _render_hero_top_controls(ctrl: GuiController, pal: ThemePalette) -> None:
     mode_txt = tr("badge_mode_anime") if ctrl.anime_mode else tr("badge_mode_normal")
     if imgui.button(f"{mode_txt}##htop_mode"):
         ctrl.toggle_anime_mode()
-    imgui.same_line(spacing=6.0)
 
-    if imgui.button(f"{fa.ICON_FA_GEAR}##htop_set", imgui.ImVec2(32.0, 32.0)):
-        ctrl.open_settings()
+    if show_settings:
+        imgui.same_line(spacing=6.0)
+        if imgui.button(f"{fa.ICON_FA_GEAR}##htop_set", imgui.ImVec2(32.0, 32.0)):
+            ctrl.open_settings()
 
-    imgui.pop_style_color(2)
-    imgui.pop_style_var()
+    imgui.pop_style_color(3)
+    imgui.pop_style_var(2)
 
 
 def _render_hero_metadata(
@@ -408,51 +429,61 @@ def _render_hero_metadata(
     x: float,
     hero_h: float,
     max_w: float,
+    min_top: float = 78.0,
 ) -> None:
     vtag = item.getVideoInfoTag()
     rating = vtag.getRating() if hasattr(vtag, "getRating") else 0.0
     year = str(item.year or (vtag.getYear() if hasattr(vtag, "getYear") else "") or "")
     genres = ctrl.get_genre_list(item, limit=3)
     plot = (vtag.getPlot() if hasattr(vtag, "getPlot") else "") or tr("no_description")
-    if len(plot) > 185:
-        plot = plot[:182].rsplit(" ", 1)[0] + "..."
+    if len(plot) > 195:
+        plot = plot[:192].rsplit(" ", 1)[0] + "..."
 
     title = sanitize_title(item.title).upper()
-    if len(title) > 52:
-        title = title[:49].rsplit(" ", 1)[0] + "..."
+    if len(title) > 54:
+        title = title[:51].rsplit(" ", 1)[0] + "..."
     is_movie = hasattr(item, "ref") and item.ref.is_movie
     is_ep = hasattr(item, "ref") and item.ref.is_episode
 
-    # Anchor bottom-up cleanly inside hero
-    content_top = max(84.0, hero_h - 255.0)
+    wrap_w = min(640.0, max_w)
+    plot_wrap_w = min(580.0, max_w)
+    p_hero = push_font_sized(fonts.hero, fonts.size_hero)
+    title_h = imgui.calc_text_size(title, False, wrap_w).y
+    pop_font_if(p_hero)
+    plot_h = imgui.calc_text_size(plot, False, plot_wrap_w).y
+    max_block_h = max(140.0, hero_h - (min_top + 10.0) - 22.0)
+    fixed_h = 28.0 + title_h + 6.0 + 14.0 + 40.0
+    if fixed_h + plot_h > max_block_h and len(plot) > 70:
+        avail_plot_h = max(24.0, max_block_h - fixed_h)
+        ratio = max(0.35, min(0.95, avail_plot_h / max(1.0, plot_h)))
+        cut = max(48, int(len(plot) * ratio))
+        plot = plot[:cut].rsplit(" ", 1)[0] + "..."
+        plot_h = imgui.calc_text_size(plot, False, plot_wrap_w).y
+    block_h = fixed_h + plot_h
+    content_top = max(min_top + 10.0, hero_h - block_h - 22.0)
     imgui.set_cursor_pos(imgui.ImVec2(x, content_top))
 
-    # Line 1: Year + Gold Star Rating + Frosted Genre Pills
+    # Row 1: Year + Gold Star Rating + Frosted Genre Pills
     dl = imgui.get_window_draw_list()
     row_p = imgui.get_cursor_screen_pos()
     cx = row_p.x
+    p_bold = push_font_sized(fonts.bold, fonts.size_bold)
     if year:
-        if fonts.bold:
-            imgui.push_font(fonts.bold, 0.0)
         dl.add_text(imgui.ImVec2(cx, row_p.y + 3.0), u32(pal.text_muted), year)
         cx += imgui.calc_text_size(year).x + 12.0
-        if fonts.bold:
-            imgui.pop_font()
     if rating:
-        if fonts.bold:
-            imgui.push_font(fonts.bold, 0.0)
-        star_txt = f"{fa.ICON_FA_STAR}"
+        star_txt = fa.ICON_FA_STAR
         dl.add_text(imgui.ImVec2(cx, row_p.y + 3.0), u32(pal.gold), star_txt)
         cx += imgui.calc_text_size(star_txt).x + 5.0
         r_txt = f"{rating:.1f}"
         dl.add_text(imgui.ImVec2(cx, row_p.y + 3.0), u32(pal.text), r_txt)
         cx += imgui.calc_text_size(r_txt).x + 14.0
-        if fonts.bold:
-            imgui.pop_font()
+    pop_font_if(p_bold)
 
-    if fonts.small:
-        imgui.push_font(fonts.small, 0.0)
+    p_sm = push_font_sized(fonts.small, fonts.size_small)
     for gname in genres:
+        if cx + 70.0 > row_p.x + wrap_w:
+            break
         cx += draw_pill(
             dl,
             imgui.ImVec2(cx, row_p.y),
@@ -462,30 +493,27 @@ def _render_hero_metadata(
             pad_x=10.0,
             pad_y=3.0,
             rounding=12.0,
-            border_color=(1.0, 1.0, 1.0, 0.12),
+            border_color=(1.0, 1.0, 1.0, 0.14),
         ) + 6.0
-    if fonts.small:
-        imgui.pop_font()
+    pop_font_if(p_sm)
     imgui.dummy(imgui.ImVec2(0.0, 26.0))
 
-    # Display Hero Headline
+    # Row 2: Huge Bold Display Headline
     imgui.set_cursor_pos_x(x)
-    if fonts.hero:
-        imgui.push_font(fonts.hero, 0.0)
-    imgui.push_text_wrap_pos(x + min(640.0, max_w))
+    p_hero = push_font_sized(fonts.hero, fonts.size_hero)
+    imgui.push_text_wrap_pos(x + wrap_w)
     imgui.text(title)
     imgui.pop_text_wrap_pos()
-    if fonts.hero:
-        imgui.pop_font()
+    pop_font_if(p_hero)
 
-    # Plot Synopsis
+    # Row 3: Readable Synopsis
     imgui.set_cursor_pos_x(x)
-    imgui.push_text_wrap_pos(x + min(590.0, max_w))
+    imgui.push_text_wrap_pos(x + min(580.0, max_w))
     imgui.text_colored(vec4((0.86, 0.88, 0.94, 0.90)), plot)
     imgui.pop_text_wrap_pos()
-    imgui.dummy(imgui.ImVec2(0.0, 10.0))
+    imgui.dummy(imgui.ImVec2(0.0, 12.0))
 
-    # Pill CTA Row: ▶ WATCH NOW + Circular Info / Remove
+    # Row 4: Pill CTA + Secondary Action Buttons
     imgui.set_cursor_pos_x(x)
     imgui.push_style_var(imgui.StyleVar_.frame_rounding, 20.0)
     cta_lbl = (
@@ -493,10 +521,13 @@ def _render_hero_metadata(
         if (is_movie or is_ep)
         else f"{fa.ICON_FA_PLAY}   {tr('seasons_action')}"
     )
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
+    cta_w = max(200.0, imgui.calc_text_size(cta_lbl).x + 42.0)
     begin_primary_button_style(pal)
-    if imgui.button(f"{cta_lbl}##hero_cta", imgui.ImVec2(195.0, 40.0)):
+    if imgui.button(f"{cta_lbl}##hero_cta", imgui.ImVec2(cta_w, 40.0)):
         ctrl.open_item(item)
     end_primary_button_style()
+    pop_font_if(p_b)
 
     imgui.same_line(spacing=10.0)
     imgui.push_style_color(imgui.Col_.button, vec4(pal.glass))
@@ -538,14 +569,12 @@ def _render_hero_side_cards(
         return
 
     imgui.set_cursor_pos(imgui.ImVec2(x, y))
-    if fonts.small:
-        imgui.push_font(fonts.small, 0.0)
-    imgui.text_colored(vec4((0.92, 0.94, 0.98, 0.88)), header)
-    if fonts.small:
-        imgui.pop_font()
+    p_sm = push_font_sized(fonts.small, fonts.size_small)
+    imgui.text_colored(vec4((0.92, 0.94, 0.98, 0.90)), header)
+    pop_font_if(p_sm)
 
     dl = imgui.get_window_draw_list()
-    card_h = 78.0
+    card_h = 80.0
     gap = 10.0
 
     for idx, (it, prog_frac) in enumerate(entries):
@@ -565,42 +594,39 @@ def _render_hero_side_cards(
         art_url = (it.getArt("landscape") or it.getArt("fanart") or it.getArt("poster")) if hasattr(it, "getArt") else ""
         tex = textures.get(art_url) if art_url else None
         if tex and tex.texture_id:
-            uv0, uv1 = center_crop_uv(float(tex.size.x), float(tex.size.y), card_w, card_h, focus_y=0.28)
+            uv0, uv1 = center_crop_uv(float(tex.size.x), float(tex.size.y), card_w, card_h, focus_y=0.25)
             dl.add_image_rounded(imgui.ImTextureRef(tex.texture_id), p0, p1, uv0, uv1, 0xFFFFFFFF, 10.0)
         else:
             dl.add_rect_filled(p0, p1, u32(pal.card), 10.0)
 
-        # Bottom dark scrim for title + progress bar
         dl.add_rect_filled_multi_color(
-            imgui.ImVec2(p0.x, p0.y + card_h * 0.35),
+            imgui.ImVec2(p0.x, p0.y + card_h * 0.32),
             p1,
             u32((0.03, 0.04, 0.06, 0.0)),
             u32((0.03, 0.04, 0.06, 0.0)),
-            u32((0.03, 0.04, 0.06, 0.90)),
-            u32((0.03, 0.04, 0.06, 0.90)),
+            u32((0.03, 0.04, 0.06, 0.92)),
+            u32((0.03, 0.04, 0.06, 0.92)),
         )
 
         bcol = pal.primary if (hovered or ctrl.selected_item is it) else (1.0, 1.0, 1.0, 0.16)
         dl.add_rect(p0, p1, u32(bcol), 10.0, 1.6 if hovered else 1.0)
 
-        if fonts.small:
-            imgui.push_font(fonts.small, 0.0)
+        p_sm = push_font_sized(fonts.small, fonts.size_small)
         ttl = _fit_text(sanitize_title(it.title), card_w - 20.0)
-        dl.add_text(imgui.ImVec2(p0.x + 10.0, p1.y - 24.0), u32(pal.text), ttl)
-        if fonts.small:
-            imgui.pop_font()
+        title_y = p1.y - (30.0 if prog_frac is not None else 24.0)
+        dl.add_text(imgui.ImVec2(p0.x + 10.0, title_y), u32(pal.text), ttl)
+        pop_font_if(p_sm)
 
-        # Thin glowing progress line on Last Watched cards (Image 1 & 2)
         if prog_frac is not None:
-            bar_y0 = p1.y - 5.0
-            bar_y1 = p1.y - 2.0
-            dl.add_rect_filled(imgui.ImVec2(p0.x + 8.0, bar_y0), imgui.ImVec2(p1.x - 8.0, bar_y1), u32((1.0, 1.0, 1.0, 0.22)), 2.0)
-            fill_w = max(8.0, (card_w - 16.0) * max(0.08, prog_frac))
-            dl.add_rect_filled(imgui.ImVec2(p0.x + 8.0, bar_y0), imgui.ImVec2(p0.x + 8.0 + fill_w, bar_y1), u32(pal.primary), 2.0)
+            bar_y0 = p1.y - 8.0
+            bar_y1 = p1.y - 5.0
+            dl.add_rect_filled(imgui.ImVec2(p0.x + 10.0, bar_y0), imgui.ImVec2(p1.x - 10.0, bar_y1), u32((1.0, 1.0, 1.0, 0.24)), 2.0)
+            fill_w = max(8.0, (card_w - 20.0) * max(0.08, prog_frac))
+            dl.add_rect_filled(imgui.ImVec2(p0.x + 10.0, bar_y0), imgui.ImVec2(p0.x + 10.0 + fill_w, bar_y1), u32(pal.primary), 2.0)
 
 
 # ------------------------------------------------------------------
-# Horizontal Shelves (Continue Watching + Vertical Poster Shelves)
+# Horizontal Shelves (Scrollbars Hidden, Smooth Button + Wheel Scroll)
 # ------------------------------------------------------------------
 
 
@@ -612,10 +638,8 @@ def _render_shelf_header(
     avail_w: float,
     on_header_click=None,
 ) -> tuple[bool, bool]:
-    """Render 'Section Title >' and circular '<' '>' buttons. Returns (scroll_left, scroll_right)."""
     x0 = imgui.get_cursor_pos_x()
-    if fonts.title:
-        imgui.push_font(fonts.title, 0.0)
+    p_t = push_font_sized(fonts.title, fonts.size_title)
     lbl = f"{title}  {fa.ICON_FA_CHEVRON_RIGHT}" if on_header_click else title
     imgui.push_style_color(imgui.Col_.button, vec4((0.0, 0.0, 0.0, 0.0)))
     imgui.push_style_color(imgui.Col_.button_hovered, vec4((1.0, 1.0, 1.0, 0.08)))
@@ -624,12 +648,11 @@ def _render_shelf_header(
         on_header_click()
     imgui.pop_style_var()
     imgui.pop_style_color(2)
-    if fonts.title:
-        imgui.pop_font()
+    pop_font_if(p_t)
 
     imgui.same_line()
-    imgui.set_cursor_pos_x(x0 + avail_w - 68.0)
-    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 15.0)
+    imgui.set_cursor_pos_x(x0 + max(160.0, avail_w - 68.0))
+    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 14.0)
     imgui.push_style_color(imgui.Col_.button, vec4(pal.card))
     imgui.push_style_color(imgui.Col_.button_hovered, vec4(pal.card_hover))
     scroll_l = imgui.button(f"{fa.ICON_FA_CHEVRON_LEFT}##sl_{shelf_id}", imgui.ImVec2(28.0, 28.0))
@@ -641,11 +664,17 @@ def _render_shelf_header(
 
 
 def _apply_horizontal_scroll(ctrl: GuiController, shelf_id: str, go_left: bool, go_right: bool, step_px: float = 520.0) -> None:
-    if not go_left and not go_right:
-        return
     cur = imgui.get_scroll_x()
     mx = imgui.get_scroll_max_x()
-    target = max(0.0, cur - step_px) if go_left else min(mx, cur + step_px)
+    wheel_h = imgui.get_io().mouse_wheel_h if imgui.is_window_hovered(imgui.HoveredFlags_.child_windows) else 0.0
+    if go_left:
+        target = max(0.0, cur - step_px)
+    elif go_right:
+        target = min(mx, cur + step_px)
+    elif abs(wheel_h) > 0.01:
+        target = max(0.0, min(mx, cur - wheel_h * 80.0))
+    else:
+        return
     ctrl.shelf_scroll_targets[shelf_id] = target
     imgui.set_scroll_x(target)
 
@@ -658,17 +687,15 @@ def _render_continue_shelf(
     avail_w: float,
 ) -> None:
     go_l, go_r = _render_shelf_header(tr("continue_watching"), "continue", pal, fonts, avail_w, on_header_click=lambda: ctrl.select_section("menu-progress"))
-    card_w, card_h = 220.0, 124.0
-    row_h = card_h + 10.0
+    imgui.dummy(imgui.ImVec2(0.0, 6.0))
+    card_w, card_h = 228.0, 128.0
 
-    flags = imgui.WindowFlags_.horizontal_scrollbar
-    if imgui.begin_child("##shelf_row_continue", imgui.ImVec2(avail_w, row_h), imgui.ChildFlags_.none, flags):
-        if go_l or go_r:
-            _apply_horizontal_scroll(ctrl, "continue", go_l, go_r, step_px=460.0)
+    if imgui.begin_child("##shelf_row_continue", imgui.ImVec2(avail_w, card_h + 6.0), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
+        _apply_horizontal_scroll(ctrl, "continue", go_l, go_r, step_px=480.0)
         dl = imgui.get_window_draw_list()
         for idx, (it, frac) in enumerate(ctrl.last_watched_entries):
             if idx > 0:
-                imgui.same_line(spacing=12.0)
+                imgui.same_line(spacing=14.0)
             p0 = imgui.get_cursor_screen_pos()
             p1 = imgui.ImVec2(p0.x + card_w, p0.y + card_h)
             clicked = imgui.invisible_button(f"##cont_{idx}", imgui.ImVec2(card_w, card_h))
@@ -682,29 +709,30 @@ def _render_continue_shelf(
             art = (it.getArt("landscape") or it.getArt("fanart") or it.getArt("poster")) if hasattr(it, "getArt") else ""
             tex = textures.get(art) if art else None
             if tex and tex.texture_id:
-                uv0, uv1 = center_crop_uv(float(tex.size.x), float(tex.size.y), card_w, card_h, focus_y=0.28)
+                uv0, uv1 = center_crop_uv(float(tex.size.x), float(tex.size.y), card_w, card_h, focus_y=0.25)
                 dl.add_image_rounded(imgui.ImTextureRef(tex.texture_id), p0, p1, uv0, uv1, 0xFFFFFFFF, 10.0)
             else:
                 dl.add_rect_filled(p0, p1, u32(pal.card), 10.0)
 
             dl.add_rect_filled_multi_color(
-                imgui.ImVec2(p0.x, p0.y + card_h * 0.42),
+                imgui.ImVec2(p0.x, p0.y + card_h * 0.36),
                 p1,
                 u32((0.03, 0.04, 0.06, 0.0)),
                 u32((0.03, 0.04, 0.06, 0.0)),
-                u32((0.03, 0.04, 0.06, 0.92)),
-                u32((0.03, 0.04, 0.06, 0.92)),
+                u32((0.03, 0.04, 0.06, 0.94)),
+                u32((0.03, 0.04, 0.06, 0.94)),
             )
-            dl.add_rect(p0, p1, u32(pal.primary if hovered or ctrl.selected_item is it else (1.0, 1.0, 1.0, 0.14)), 10.0, 1.8 if hovered else 1.0)
+            dl.add_rect(p0, p1, u32(pal.primary if (hovered or ctrl.selected_item is it) else (1.0, 1.0, 1.0, 0.14)), 10.0, 1.8 if hovered else 1.0)
 
-            if fonts.bold:
-                imgui.push_font(fonts.bold, 0.0)
-            dl.add_text(imgui.ImVec2(p0.x + 10.0, p1.y - 30.0), u32(pal.text), _fit_text(sanitize_title(it.title), card_w - 20.0))
-            if fonts.bold:
-                imgui.pop_font()
+            # Title clearly positioned above progress track
+            p_b = push_font_sized(fonts.bold, fonts.size_bold)
+            dl.add_text(imgui.ImVec2(p0.x + 12.0, p1.y - 34.0), u32(pal.text), _fit_text(sanitize_title(it.title), card_w - 24.0))
+            pop_font_if(p_b)
 
-            dl.add_rect_filled(imgui.ImVec2(p0.x + 10.0, p1.y - 8.0), imgui.ImVec2(p1.x - 10.0, p1.y - 4.0), u32((1.0, 1.0, 1.0, 0.22)), 2.0)
-            dl.add_rect_filled(imgui.ImVec2(p0.x + 10.0, p1.y - 8.0), imgui.ImVec2(p0.x + 10.0 + max(8.0, (card_w - 20.0) * frac), p1.y - 4.0), u32(pal.primary), 2.0)
+            bar_y0 = p1.y - 9.0
+            bar_y1 = p1.y - 5.0
+            dl.add_rect_filled(imgui.ImVec2(p0.x + 12.0, bar_y0), imgui.ImVec2(p1.x - 12.0, bar_y1), u32((1.0, 1.0, 1.0, 0.24)), 2.0)
+            dl.add_rect_filled(imgui.ImVec2(p0.x + 12.0, bar_y0), imgui.ImVec2(p0.x + 12.0 + max(10.0, (card_w - 24.0) * frac), bar_y1), u32(pal.primary), 2.0)
     imgui.end_child()
 
 
@@ -720,13 +748,12 @@ def _render_poster_shelf(
     on_header_click=None,
 ) -> None:
     go_l, go_r = _render_shelf_header(title, shelf_id, pal, fonts, avail_w, on_header_click=on_header_click)
-    card_w, poster_h = 152.0, 226.0
-    total_h = poster_h + 38.0
+    imgui.dummy(imgui.ImVec2(0.0, 6.0))
+    card_w, poster_h = 154.0, 228.0
+    total_h = poster_h + 44.0
 
-    flags = imgui.WindowFlags_.horizontal_scrollbar
-    if imgui.begin_child(f"##row_{shelf_id}", imgui.ImVec2(avail_w, total_h + 10.0), imgui.ChildFlags_.none, flags):
-        if go_l or go_r:
-            _apply_horizontal_scroll(ctrl, shelf_id, go_l, go_r)
+    if imgui.begin_child(f"##row_{shelf_id}", imgui.ImVec2(avail_w, total_h), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
+        _apply_horizontal_scroll(ctrl, shelf_id, go_l, go_r)
         if not items:
             imgui.text_colored(vec4(pal.text_muted), tr("loading") if ctrl.is_loading else tr("no_results"))
         else:
@@ -750,7 +777,7 @@ def _draw_poster_card(
     poster_h: float,
     display_idx: int = -1,
 ) -> None:
-    card_h = poster_h + 38.0
+    card_h = poster_h + 42.0
     p0 = imgui.get_cursor_screen_pos()
     is_sel = ctrl.selected_item is item
 
@@ -776,7 +803,6 @@ def _draw_poster_card(
         dl.add_text(imgui.ImVec2(p0.x + (card_w - isz.x) * 0.5, p0.y + (poster_h - isz.y) * 0.5), u32(pal.text_muted), fa.ICON_FA_FILM)
 
     if hovered or is_sel:
-        # Subtle glow rim + centered play orb on hover
         dl.add_rect(p0, img_max, u32(pal.primary if is_sel else (1.0, 1.0, 1.0, 0.72)), 10.0, 2.2 if is_sel else 1.6)
     if hovered:
         c_mid = imgui.ImVec2(p0.x + card_w * 0.5, p0.y + poster_h * 0.5)
@@ -785,35 +811,29 @@ def _draw_poster_card(
         psz = imgui.calc_text_size(fa.ICON_FA_PLAY)
         dl.add_text(imgui.ImVec2(c_mid.x - psz.x * 0.42, c_mid.y - psz.y * 0.5), u32(pal.text), fa.ICON_FA_PLAY)
 
-    # Top-right compact rating badge
     vtag = item.getVideoInfoTag()
     rval = vtag.getRating() if hasattr(vtag, "getRating") else 0.0
     if rval:
-        if fonts.small:
-            imgui.push_font(fonts.small, 0.0)
+        p_sm = push_font_sized(fonts.small, fonts.size_small)
         rtxt = f"{fa.ICON_FA_STAR} {rval:.1f}"
         rw = imgui.calc_text_size(rtxt).x + 12.0
-        draw_pill(dl, imgui.ImVec2(p0.x + card_w - rw - 6.0, p0.y + 6.0), rtxt, (0.04, 0.05, 0.08, 0.82), pal.gold, pad_x=6.0, pad_y=2.0, rounding=6.0)
-        if fonts.small:
-            imgui.pop_font()
+        draw_pill(dl, imgui.ImVec2(p0.x + card_w - rw - 6.0, p0.y + 6.0), rtxt, (0.04, 0.05, 0.08, 0.84), pal.gold, pad_x=6.0, pad_y=2.0, rounding=6.0)
+        pop_font_if(p_sm)
 
-    # Clean caption below poster (Images 2, 3, 4)
     title = sanitize_title(item.title)
-    if fonts.bold:
-        imgui.push_font(fonts.bold, 0.0)
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
     dl.add_text(imgui.ImVec2(p0.x + 2.0, p0.y + poster_h + 7.0), u32(pal.text), _fit_text(title, card_w - 4.0))
-    if fonts.bold:
-        imgui.pop_font()
-    if fonts.small:
-        imgui.push_font(fonts.small, 0.0)
-    sub = f"{item.year or ''}  {ctrl.get_genre_string(item)}".strip()
-    dl.add_text(imgui.ImVec2(p0.x + 2.0, p0.y + poster_h + 24.0), u32(pal.text_muted), _fit_text(sub, card_w - 4.0))
-    if fonts.small:
-        imgui.pop_font()
+    pop_font_if(p_b)
+
+    p_sm = push_font_sized(fonts.small, fonts.size_small)
+    genre_str = ctrl.get_genre_string(item)
+    sub = f"{item.year or ''}  {genre_str}".strip() if genre_str != tr("unknown") else str(item.year or "")
+    dl.add_text(imgui.ImVec2(p0.x + 2.0, p0.y + poster_h + 26.0), u32(pal.text_muted), _fit_text(sub, card_w - 4.0))
+    pop_font_if(p_sm)
 
 
 # ------------------------------------------------------------------
-# Category / Search / Genres / Seasonal Subviews
+# Subviews (Catalog Grid, List, Genres, Seasonal)
 # ------------------------------------------------------------------
 
 
@@ -824,39 +844,58 @@ def _render_subview_header(
     show_filters: bool = True,
     show_view_toggle: bool = True,
 ) -> None:
-    margin_x = 18.0
+    margin_x = 20.0
     avail_w = max(320.0, imgui.get_content_region_avail().x - margin_x * 2.0)
-    imgui.dummy(imgui.ImVec2(0.0, 12.0))
-    imgui.set_cursor_pos_x(margin_x)
+    has_back = ctrl.section.startswith("genre-") or ctrl.section.startswith("seasonal-results:")
+    target = "menu-genres" if ctrl.section.startswith("genre-") else "menu-seasonal"
+    back_lbl = tr("back_to_genres") if target == "menu-genres" else tr("back_to_seasons")
 
-    if imgui.begin_child("##subview_hdr", imgui.ImVec2(avail_w, 46.0), imgui.ChildFlags_.none, imgui.WindowFlags_.no_scrollbar):
-        if ctrl.section.startswith("genre-") or ctrl.section.startswith("seasonal-results:"):
-            target = "menu-genres" if ctrl.section.startswith("genre-") else "menu-seasonal"
-            back_lbl = tr("back_to_genres") if target == "menu-genres" else tr("back_to_seasons")
+    sec_map = {
+        "menu-popular": tr("rpc_popular"),
+        "menu-top-rated": tr("rpc_top_rated"),
+        "menu-genres": tr("rpc_genres"),
+        "menu-seasonal": tr("rpc_seasonal"),
+        "menu-progress": tr("rpc_progress"),
+        "menu-search": tr("rpc_search"),
+    }
+    sec_title = ctrl.active_sub_title or sec_map.get(ctrl.section, tr("catalog_title"))
+
+    back_est = (imgui.calc_text_size(f"{fa.ICON_FA_ARROW_LEFT}  {back_lbl}").x + 28.0) if has_back else 0.0
+    p_t = push_font_sized(fonts.title, fonts.size_title)
+    title_est = imgui.calc_text_size(sec_title).x + 14.0
+    pop_font_if(p_t)
+    ctrl_est = 0.0
+    if show_filters:
+        ctrl_est += sum(imgui.calc_text_size(lbl).x + 26.0 + 4.0 for lbl in (tr("bind_all"), tr("bind_movies"), tr("bind_shows")))
+    if show_view_toggle:
+        ctrl_est += 42.0
+    min_search_w = min(295.0, max(230.0, imgui.calc_text_size(tr("search_placeholder")).x + 56.0))
+    two_rows = (back_est + title_est + min_search_w + ctrl_est + 42.0) > avail_w
+    search_w = min(310.0, max(220.0, avail_w - back_est - title_est - ctrl_est - 46.0))
+    hdr_h = 92.0 if two_rows else 46.0
+
+    imgui.dummy(imgui.ImVec2(0.0, 14.0))
+    imgui.set_cursor_pos_x(margin_x)
+    if imgui.begin_child("##subview_hdr", imgui.ImVec2(avail_w, hdr_h), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
+        if has_back:
             if imgui.button(f"{fa.ICON_FA_ARROW_LEFT}  {back_lbl}"):
                 ctrl.select_section(target)
                 imgui.end_child()
                 return
             imgui.same_line(spacing=12.0)
 
-        sec_map = {
-            "menu-popular": tr("rpc_popular"),
-            "menu-top-rated": tr("rpc_top_rated"),
-            "menu-genres": tr("rpc_genres"),
-            "menu-seasonal": tr("rpc_seasonal"),
-            "menu-progress": tr("rpc_progress"),
-            "menu-search": tr("rpc_search"),
-        }
-        sec_title = ctrl.active_sub_title or sec_map.get(ctrl.section, tr("catalog_title"))
-        if fonts.title:
-            imgui.push_font(fonts.title, 0.0)
+        p_t = push_font_sized(fonts.title, fonts.size_title)
         imgui.align_text_to_frame_padding()
-        imgui.text(sec_title)
-        if fonts.title:
-            imgui.pop_font()
+        imgui.text(_fit_text(sec_title, max(120.0, avail_w - back_est - 20.0)))
+        pop_font_if(p_t)
 
-        imgui.same_line(spacing=14.0)
-        _render_hero_search_pill(ctrl, pal, 240.0)
+        if two_rows:
+            imgui.dummy(imgui.ImVec2(0.0, 4.0))
+            row2_search_w = min(260.0, max(140.0, avail_w - ctrl_est - 20.0))
+            _render_hero_search_pill(ctrl, pal, row2_search_w)
+        else:
+            imgui.same_line(spacing=14.0)
+            _render_hero_search_pill(ctrl, pal, search_w)
 
         if show_filters or show_view_toggle:
             imgui.same_line(spacing=12.0)
@@ -885,17 +924,17 @@ def _render_catalog_subview(
     pal: ThemePalette,
     fonts: FontPack,
 ) -> None:
-    margin_x = 18.0
-    avail_w = max(420.0, imgui.get_content_region_avail().x - margin_x * 2.0)
+    margin_x = 20.0
+    avail_w = max(380.0, imgui.get_content_region_avail().x - margin_x * 2.0)
 
     _render_subview_header(ctrl, pal, fonts, show_filters=True, show_view_toggle=True)
-    imgui.dummy(imgui.ImVec2(0.0, 6.0))
+    imgui.dummy(imgui.ImVec2(0.0, 8.0))
 
     filtered = ctrl.filtered_items()
     if filtered and ctrl.selected_item:
         imgui.set_cursor_pos_x(margin_x)
-        _render_hero_stage(ctrl, textures, pal, fonts, avail_w, 300.0, show_side_cards=False)
-        imgui.dummy(imgui.ImVec2(0.0, 12.0))
+        _render_hero_stage(ctrl, textures, pal, fonts, avail_w, 300.0, show_side_cards=False, show_top_bar=False)
+        imgui.dummy(imgui.ImVec2(0.0, 14.0))
 
     imgui.set_cursor_pos_x(margin_x)
     if imgui.begin_child("##subview_grid_wrap", imgui.ImVec2(avail_w, 0.0), imgui.ChildFlags_.none):
@@ -907,7 +946,7 @@ def _render_catalog_subview(
         elif ctrl.view_mode == "list":
             _render_list_table(ctrl, filtered, pal)
         else:
-            inner_w = imgui.get_content_region_avail().x
+            inner_w = max(220.0, imgui.get_content_region_avail().x - 12.0)
             cols = max(2, int((inner_w + 14.0) // 170.0))
             spacing = 14.0
             card_w = (inner_w - spacing * (cols - 1)) / cols
@@ -922,13 +961,13 @@ def _render_catalog_subview(
             if ctrl.has_more:
                 if ctrl.is_loading_more:
                     imgui.text_colored(vec4(pal.text_muted), f"{fa.ICON_FA_SPINNER}  {tr('loading')}")
-                elif imgui.button(f"{fa.ICON_FA_PLUS}  {tr('load_more')}", imgui.ImVec2(-1.0, 36.0)):
+                elif imgui.button(f"{fa.ICON_FA_PLUS}  {tr('load_more')}", imgui.ImVec2(inner_w, 36.0)):
                     ctrl.load_next_page()
     imgui.end_child()
 
 
 def _render_genres_grid(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
-    margin_x = 18.0
+    margin_x = 20.0
     avail_w = max(320.0, imgui.get_content_region_avail().x - margin_x * 2.0)
     imgui.dummy(imgui.ImVec2(0.0, 10.0))
     imgui.set_cursor_pos_x(margin_x)
@@ -937,11 +976,11 @@ def _render_genres_grid(ctrl: GuiController, pal: ThemePalette, fonts: FontPack)
             _render_centered_message(f"{fa.ICON_FA_SPINNER}  {tr('loading')}", pal, fonts)
         else:
             genres = ctrl.filtered_genres()
-            inner_w = imgui.get_content_region_avail().x
+            inner_w = max(220.0, imgui.get_content_region_avail().x - 12.0)
             cols = max(2, int(inner_w // 215.0))
             spacing = 14.0
             card_w = (inner_w - spacing * (cols - 1)) / cols
-            card_h = 82.0
+            card_h = 84.0
             dl = imgui.get_window_draw_list()
             for i, g in enumerate(genres):
                 if i % cols != 0:
@@ -953,27 +992,23 @@ def _render_genres_grid(ctrl: GuiController, pal: ThemePalette, fonts: FontPack)
                 p1 = imgui.ImVec2(pos.x + card_w, pos.y + card_h)
                 dl.add_rect_filled(pos, p1, u32(pal.card_hover if hov else pal.card), 12.0)
                 dl.add_rect(pos, p1, u32(pal.primary if hov else pal.border), 12.0, 1.8 if hov else 1.0)
-                if fonts.bold:
-                    imgui.push_font(fonts.bold, 0.0)
+                p_b = push_font_sized(fonts.bold, fonts.size_bold)
                 dl.add_text(imgui.ImVec2(pos.x + 16.0, pos.y + 18.0), u32(pal.text), sanitize_title(g.get("name", ""))[:26])
-                if fonts.bold:
-                    imgui.pop_font()
+                pop_font_if(p_b)
                 types = []
                 if g.get("movie_id"):
                     types.append(tr("type_movies"))
                 if g.get("show_id"):
                     types.append(tr("type_shows"))
                 sub = " + ".join(types) if types else "Anime"
-                if fonts.small:
-                    imgui.push_font(fonts.small, 0.0)
-                dl.add_text(imgui.ImVec2(pos.x + 16.0, pos.y + 46.0), u32(pal.text_muted), sub)
-                if fonts.small:
-                    imgui.pop_font()
+                p_sm = push_font_sized(fonts.small, fonts.size_small)
+                dl.add_text(imgui.ImVec2(pos.x + 16.0, pos.y + 48.0), u32(pal.text_muted), sub)
+                pop_font_if(p_sm)
     imgui.end_child()
 
 
 def _render_seasonal_grid(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
-    margin_x = 18.0
+    margin_x = 20.0
     avail_w = max(320.0, imgui.get_content_region_avail().x - margin_x * 2.0)
     imgui.dummy(imgui.ImVec2(0.0, 10.0))
     imgui.set_cursor_pos_x(margin_x)
@@ -981,17 +1016,15 @@ def _render_seasonal_grid(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
         if imgui.button(f"{fa.ICON_FA_CHEVRON_LEFT}  {ctrl.seasonal_year - 1}"):
             ctrl.change_seasonal_year(-1)
         imgui.same_line()
-        if fonts.title:
-            imgui.push_font(fonts.title, 0.0)
+        p_t = push_font_sized(fonts.title, fonts.size_title)
         imgui.text(str(ctrl.seasonal_year))
-        if fonts.title:
-            imgui.pop_font()
+        pop_font_if(p_t)
         imgui.same_line()
         if imgui.button(f"{ctrl.seasonal_year + 1}  {fa.ICON_FA_CHEVRON_RIGHT}"):
             ctrl.change_seasonal_year(1)
 
         imgui.dummy(imgui.ImVec2(0.0, 14.0))
-        inner_w = imgui.get_content_region_avail().x
+        inner_w = max(220.0, imgui.get_content_region_avail().x - 12.0)
         cols = min(4, max(2, int(inner_w // 210.0)))
         spacing = 14.0
         card_w = (inner_w - spacing * (cols - 1)) / cols
@@ -1007,11 +1040,9 @@ def _render_seasonal_grid(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
             p1 = imgui.ImVec2(pos.x + card_w, pos.y + card_h)
             dl.add_rect_filled(pos, p1, u32(pal.card_hover if hov else pal.card), 12.0)
             dl.add_rect(pos, p1, u32(pal.primary if hov else pal.border), 12.0, 1.8 if hov else 1.0)
-            if fonts.title:
-                imgui.push_font(fonts.title, 0.0)
+            p_t = push_font_sized(fonts.title, fonts.size_title)
             dl.add_text(imgui.ImVec2(pos.x + 18.0, pos.y + 26.0), u32(pal.text), sc["name"])
-            if fonts.title:
-                imgui.pop_font()
+            pop_font_if(p_t)
             dl.add_text(imgui.ImVec2(pos.x + 18.0, pos.y + 66.0), u32(pal.secondary), str(sc["year"]))
     imgui.end_child()
 
@@ -1060,18 +1091,16 @@ def _render_centered_message(text: str, pal: ThemePalette, fonts: FontPack) -> N
     avail = imgui.get_content_region_avail()
     sz = imgui.calc_text_size(text)
     imgui.set_cursor_pos(imgui.ImVec2(max(12.0, (avail.x - sz.x) * 0.5), max(40.0, avail.y * 0.42)))
-    if fonts.bold:
-        imgui.push_font(fonts.bold, 0.0)
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
     imgui.text_colored(vec4(pal.text_muted), text)
-    if fonts.bold:
-        imgui.pop_font()
+    pop_font_if(p_b)
 
 
 def _render_update_banner(ctrl: GuiController, pal: ThemePalette) -> None:
     info = ctrl.available_update
     imgui.push_style_color(imgui.Col_.child_bg, vec4((0.06, 0.25, 0.17, 0.92)))
     imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(16.0, 8.0))
-    if imgui.begin_child("##update_banner", imgui.ImVec2(0.0, 42.0), imgui.ChildFlags_.none, imgui.WindowFlags_.no_scrollbar):
+    if imgui.begin_child("##update_banner", imgui.ImVec2(0.0, 42.0), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
         imgui.align_text_to_frame_padding()
         if ctrl.update_installed:
             imgui.text_colored(vec4(pal.green), f"{fa.ICON_FA_CIRCLE_CHECK}  {tr('update_installed')}")
@@ -1108,24 +1137,46 @@ def _fit_text(text: str, max_w: float) -> str:
 
 
 # ------------------------------------------------------------------
-# Modals (Drilldown, Scraping, Sources, Stream, Downloads, Settings)
+# Modals (Custom Non-Default UI: No Resize Triangle, Custom Switches)
 # ------------------------------------------------------------------
 
 
 def _center_next_modal(w: float, h: float) -> None:
     vp = imgui.get_main_viewport()
+    mw = min(w, max(360.0, vp.work_size.x - 40.0))
+    mh = min(h, max(280.0, vp.work_size.y - 40.0))
     imgui.set_next_window_pos(
         imgui.ImVec2(vp.work_pos.x + vp.work_size.x * 0.5, vp.work_pos.y + vp.work_size.y * 0.5),
-        imgui.Cond_.appearing,
+        imgui.Cond_.always,
         imgui.ImVec2(0.5, 0.5),
     )
-    imgui.set_next_window_size(imgui.ImVec2(w, h), imgui.Cond_.appearing)
+    imgui.set_next_window_size(imgui.ImVec2(mw, mh), imgui.Cond_.always)
+
+
+def _modal_header(title: str, icon: str, pal: ThemePalette, fonts: FontPack, uid: str) -> bool:
+    """Draw a sleek modal title bar + circular close button. Returns True if close clicked."""
+    pad_x = imgui.get_style().window_padding.x
+    max_title_w = max(140.0, imgui.get_window_width() - pad_x * 2.0 - 46.0)
+    p_t = push_font_sized(fonts.title, fonts.size_title)
+    imgui.align_text_to_frame_padding()
+    imgui.text(_fit_text(f"{icon}   {title}", max_title_w))
+    pop_font_if(p_t)
+
+    btn_x = imgui.get_window_width() - pad_x - 32.0
+    imgui.same_line(btn_x)
+    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 16.0)
+    imgui.push_style_color(imgui.Col_.button, vec4(pal.card))
+    imgui.push_style_color(imgui.Col_.button_hovered, vec4(pal.card_hover))
+    closed = imgui.button(f"{fa.ICON_FA_XMARK}##close_{uid}", imgui.ImVec2(32.0, 32.0))
+    imgui.pop_style_color(2)
+    imgui.pop_style_var()
+    return closed
 
 
 def _render_drilldown_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     dd = ctrl.drilldown
-    _center_next_modal(820.0, 540.0)
-    opened, p_open = imgui.begin_popup_modal("##drilldown_modal", dd.open, imgui.WindowFlags_.no_title_bar)
+    _center_next_modal(840.0, 560.0)
+    opened, p_open = imgui.begin_popup_modal("##drilldown_modal", dd.open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not p_open or imgui.is_key_pressed(imgui.Key.escape):
@@ -1135,18 +1186,14 @@ def _render_drilldown_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontP
         return
 
     title = sanitize_title(dd.show_item.title) if dd.show_item else ""
-    if fonts.title:
-        imgui.push_font(fonts.title, 0.0)
-    imgui.text(f"{fa.ICON_FA_TV}  {title}")
-    if fonts.title:
-        imgui.pop_font()
-    imgui.same_line(imgui.get_window_width() - imgui.get_style().window_padding.x - 104.0)
-    if imgui.button(tr("btn_close"), imgui.ImVec2(86.0, 0.0)):
+    if _modal_header(title, fa.ICON_FA_TV, pal, fonts, "dd"):
         dd.open = False
         imgui.close_current_popup()
         imgui.end_popup()
         return
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
     imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 6.0))
 
     if dd.error:
         imgui.text_colored(vec4(pal.red), dd.error)
@@ -1154,63 +1201,78 @@ def _render_drilldown_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontP
         imgui.text_colored(vec4(pal.text_muted), f"{fa.ICON_FA_SPINNER}  {tr('loading')}")
     else:
         avail_h = imgui.get_content_region_avail().y
+        panel_flags = imgui.ChildFlags_.borders | imgui.ChildFlags_.always_use_window_padding
+        imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.card))
+        imgui.push_style_color(imgui.Col_.border, vec4(pal.border))
+        imgui.push_style_var(imgui.StyleVar_.child_rounding, 10.0)
+        imgui.push_style_var(imgui.StyleVar_.child_border_size, 1.0)
+        imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(12.0, 12.0))
+
         if not dd.is_anilist and dd.seasons:
-            imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.card))
-            if imgui.begin_child("##seasons_col", imgui.ImVec2(190.0, avail_h), imgui.ChildFlags_.borders):
+            if imgui.begin_child("##seasons_col", imgui.ImVec2(190.0, avail_h), panel_flags):
                 for idx, s in enumerate(dd.seasons):
                     sel = idx == dd.selected_season_idx
                     if sel:
                         begin_primary_button_style(pal)
-                    if imgui.button(f"{tr('season_label', season=s.season)}##s_{idx}", imgui.ImVec2(-1.0, 34.0)):
+                    else:
+                        imgui.push_style_color(imgui.Col_.button, vec4((0.0, 0.0, 0.0, 0.0)))
+                        imgui.push_style_color(imgui.Col_.button_hovered, vec4(pal.card_hover))
+                        imgui.push_style_color(imgui.Col_.button_active, vec4(pal.card_hover))
+                    imgui.push_style_var(imgui.StyleVar_.button_text_align, imgui.ImVec2(0.0, 0.5))
+                    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 9.0)
+                    if imgui.button(f"  {tr('season_label', season=s.season)}##s_{idx}", imgui.ImVec2(-1.0, 34.0)):
                         ctrl.load_season_episodes(idx)
+                    imgui.pop_style_var(2)
                     if sel:
                         end_primary_button_style()
+                    else:
+                        imgui.pop_style_color(3)
             imgui.end_child()
-            imgui.pop_style_color()
-            imgui.same_line()
+            imgui.same_line(spacing=12.0)
 
-        imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.card))
-        if imgui.begin_child("##episodes_col", imgui.ImVec2(0.0, avail_h), imgui.ChildFlags_.borders):
+        if imgui.begin_child("##episodes_col", imgui.ImVec2(0.0, avail_h), panel_flags):
             if dd.loading_episodes:
                 imgui.text_colored(vec4(pal.text_muted), f"{fa.ICON_FA_SPINNER}  {tr('loading')}")
             elif not dd.episodes:
                 imgui.text_colored(vec4(pal.text_muted), tr("no_episodes"))
             else:
                 if len(dd.episodes) > 1:
-                    if imgui.button(f"{fa.ICON_FA_DOWNLOAD}  {tr('download_season')}", imgui.ImVec2(-1.0, 32.0)):
+                    if imgui.button(f"{fa.ICON_FA_DOWNLOAD}  {tr('download_season')}", imgui.ImVec2(-1.0, 34.0)):
                         ctrl.download_episode_batch(0)
-                    imgui.spacing()
+                    imgui.dummy(imgui.ImVec2(0.0, 6.0))
 
+                watch_lbl = f"{fa.ICON_FA_PLAY} {tr('watch_action')}"
+                play_btn_w = max(106.0, imgui.calc_text_size(watch_lbl).x + 26.0)
+                dl_btn_w = 46.0
                 for idx, ep in enumerate(dd.episodes):
                     ep_num = getattr(ep, "episode", idx + 1)
                     ep_title = sanitize_title(getattr(ep, "title", "")) or tr("episode_fallback", episode=ep_num)
                     row_lbl = f"E{ep_num:02d}  -  {ep_title}"
 
                     row_w = imgui.get_content_region_avail().x
-                    dl_btn_w = 100.0
-                    play_btn_w = 100.0
-                    text_w = max(120.0, row_w - dl_btn_w - play_btn_w - 20.0)
+                    text_w = max(120.0, row_w - dl_btn_w - play_btn_w - 22.0)
                     imgui.align_text_to_frame_padding()
                     imgui.text(_fit_text(row_lbl, text_w))
-                    imgui.same_line(row_w - dl_btn_w - play_btn_w - 8.0)
+                    imgui.same_line(row_w - dl_btn_w - play_btn_w - 6.0)
 
                     begin_primary_button_style(pal)
-                    if imgui.button(f"{fa.ICON_FA_PLAY} {tr('watch_action')}##ep_p_{idx}", imgui.ImVec2(play_btn_w, 0.0)):
+                    if imgui.button(f"{watch_lbl}##ep_p_{idx}", imgui.ImVec2(play_btn_w, 30.0)):
                         ctrl.start_scraping(ep, [ep])
                     end_primary_button_style()
                     imgui.same_line(spacing=6.0)
-                    if imgui.button(f"{fa.ICON_FA_DOWNLOAD}##ep_d_{idx}", imgui.ImVec2(dl_btn_w, 0.0)):
+                    if imgui.button(f"{fa.ICON_FA_DOWNLOAD}##ep_d_{idx}", imgui.ImVec2(dl_btn_w, 30.0)):
                         ctrl.download_episode_batch(idx)
                     imgui.separator()
         imgui.end_child()
-        imgui.pop_style_color()
+        imgui.pop_style_var(3)
+        imgui.pop_style_color(2)
     imgui.end_popup()
 
 
 def _render_scraping_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     sc = ctrl.scraping
-    _center_next_modal(560.0, 235.0)
-    opened, _ = imgui.begin_popup_modal("##scraping_modal", sc.open, imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize)
+    _center_next_modal(540.0, 220.0)
+    opened, _ = imgui.begin_popup_modal("##scraping_modal", sc.open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not sc.open:
@@ -1219,14 +1281,12 @@ def _render_scraping_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPa
         return
 
     item_title = sanitize_title(sc.item.title) if sc.item else ""
-    if fonts.bold:
-        imgui.push_font(fonts.bold, 0.0)
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
     imgui.text(tr("scraping_title", title=item_title))
-    if fonts.bold:
-        imgui.pop_font()
+    pop_font_if(p_b)
     imgui.spacing()
 
-    imgui.progress_bar(sc.dialog.percent / 100.0, imgui.ImVec2(-1.0, 26.0), f"{sc.dialog.percent}%")
+    imgui.progress_bar(sc.dialog.percent / 100.0, imgui.ImVec2(-1.0, 24.0), f"{sc.dialog.percent}%")
     imgui.text(tr("scraping_done", percent=sc.dialog.percent))
 
     provs = sc.dialog.providers
@@ -1248,7 +1308,7 @@ def _render_scraping_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPa
 def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     st = ctrl.sources
     _center_next_modal(980.0, 620.0)
-    opened, p_open = imgui.begin_popup_modal("##sources_modal", st.open, imgui.WindowFlags_.no_title_bar)
+    opened, p_open = imgui.begin_popup_modal("##sources_modal", st.open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not p_open or imgui.is_key_pressed(imgui.Key.escape):
@@ -1258,56 +1318,62 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
         return
 
     title = sanitize_title(st.item.title) if st.item else tr("source_select_title")
-    if fonts.title:
-        imgui.push_font(fonts.title, 0.0)
-    imgui.text(f"{fa.ICON_FA_SERVER}  {title}")
-    if fonts.title:
-        imgui.pop_font()
-    imgui.same_line(imgui.get_window_width() - imgui.get_style().window_padding.x - 104.0)
-    if imgui.button(tr("btn_close"), imgui.ImVec2(86.0, 0.0)):
+    if _modal_header(title, fa.ICON_FA_SERVER, pal, fonts, "src"):
         st.open = False
         imgui.close_current_popup()
         imgui.end_popup()
         return
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
 
-    for tkey, tlbl in (("all", tr("bind_tab_all")), ("torrents", tr("bind_tab_torrents")), ("web", tr("bind_tab_web"))):
-        active = st.type_filter == tkey
+    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 14.0)
+    bar_right = imgui.get_window_pos().x + imgui.get_window_width() - imgui.get_style().window_padding.x
+    first_in_row = True
+
+    def _flow_btn(lbl: str, active: bool = False) -> bool:
+        nonlocal first_in_row
+        bw = imgui.calc_text_size(lbl).x + 26.0
+        if not first_in_row and (imgui.get_item_rect_max().x + 6.0 + bw) <= bar_right:
+            imgui.same_line(spacing=6.0)
+        first_in_row = False
         if active:
             begin_primary_button_style(pal)
-        if imgui.button(tlbl):
-            st.type_filter = tkey
-            st.selected_idx = 0
+        clicked = imgui.button(lbl)
         if active:
             end_primary_button_style()
-        imgui.same_line(spacing=6.0)
+        return clicked
+
+    for tkey, tlbl in (("all", tr("bind_tab_all")), ("torrents", tr("bind_tab_torrents")), ("web", tr("bind_tab_web"))):
+        if _flow_btn(tlbl, st.type_filter == tkey):
+            st.type_filter = tkey
+            st.selected_idx = 0
 
     q_cycles = ("all", "1080p+", "720p+")
-    if imgui.button(f"{tr('bind_quality')}: {st.quality_filter.upper()}"):
+    if _flow_btn(f"{tr('bind_quality')}: {st.quality_filter.upper()}"):
         st.quality_filter = q_cycles[(q_cycles.index(st.quality_filter) + 1) % len(q_cycles)]
         st.selected_idx = 0
-    imgui.same_line(spacing=6.0)
 
     l_cycles = ("all", "pl", "en")
-    if imgui.button(f"{tr('bind_lang')}: {st.lang_filter.upper()}"):
+    if _flow_btn(f"{tr('bind_lang')}: {st.lang_filter.upper()}"):
         st.lang_filter = l_cycles[(l_cycles.index(st.lang_filter) + 1) % len(l_cycles)]
         st.selected_idx = 0
-    imgui.same_line(spacing=6.0)
 
     if st.type_filter == "torrents":
         s_cycles = ("default", "seeds", "size")
         s_lbl = {"default": tr("sort_recommended"), "seeds": tr("sort_seeds"), "size": tr("sort_size")}[st.sort_mode]
-        if imgui.button(s_lbl):
+        if _flow_btn(s_lbl):
             st.sort_mode = s_cycles[(s_cycles.index(st.sort_mode) + 1) % len(s_cycles)]
-        imgui.same_line(spacing=6.0)
 
-    if st.statuses and imgui.button(tr("scraper_diag_btn")):
+    if st.statuses and _flow_btn(tr("scraper_diag_btn"), st.show_diag):
         st.show_diag = not st.show_diag
+    imgui.pop_style_var()
 
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
     imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 8.0))
 
     filtered = ctrl.get_filtered_sources()
     avail = imgui.get_content_region_avail()
-    left_w = avail.x * 0.65
+    left_w = avail.x * 0.64
 
     if st.show_diag:
         _render_scraper_status_table(st.statuses, pal, avail.y - 44.0)
@@ -1316,9 +1382,21 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
         imgui.end_popup()
         return
 
+    panel_flags = imgui.ChildFlags_.borders | imgui.ChildFlags_.always_use_window_padding
     imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.card))
-    if imgui.begin_child("##sources_list_col", imgui.ImVec2(left_w, avail.y), imgui.ChildFlags_.borders):
-        flags = imgui.TableFlags_.row_bg | imgui.TableFlags_.borders_inner_h | imgui.TableFlags_.sizing_stretch_prop
+    imgui.push_style_color(imgui.Col_.border, vec4(pal.border))
+    imgui.push_style_var(imgui.StyleVar_.child_rounding, 10.0)
+    imgui.push_style_var(imgui.StyleVar_.child_border_size, 1.0)
+    imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(12.0, 12.0))
+    imgui.push_style_var(imgui.StyleVar_.cell_padding, imgui.ImVec2(8.0, 7.0))
+
+    if imgui.begin_child("##sources_list_col", imgui.ImVec2(left_w, avail.y), panel_flags):
+        flags = (
+            imgui.TableFlags_.row_bg
+            | imgui.TableFlags_.borders_inner_h
+            | imgui.TableFlags_.sizing_stretch_prop
+            | imgui.TableFlags_.no_saved_settings
+        )
         if imgui.begin_table("##sources_tbl", 4, flags):
             imgui.table_setup_column(tr("col_provider_type"), imgui.TableColumnFlags_.width_stretch, 0.30)
             imgui.table_setup_column(tr("col_quality"), imgui.TableColumnFlags_.width_fixed, 74.0)
@@ -1350,18 +1428,16 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
             imgui.end_table()
     imgui.end_child()
 
-    imgui.same_line()
-    if imgui.begin_child("##sources_detail_col", imgui.ImVec2(0.0, avail.y), imgui.ChildFlags_.borders):
+    imgui.same_line(spacing=12.0)
+    if imgui.begin_child("##sources_detail_col", imgui.ImVec2(0.0, avail.y), panel_flags):
         if not filtered:
-            imgui.text_colored(vec4(pal.text_muted), tr("no_matching_sources"))
+            imgui.text_colored(vec4(pal.text_muted), re.sub(r"\[/?[a-z_]+\]", "", tr("no_matching_sources")))
         else:
             st.selected_idx = min(st.selected_idx, len(filtered) - 1)
             cur = filtered[st.selected_idx]
-            if fonts.bold:
-                imgui.push_font(fonts.bold, 0.0)
+            p_b = push_font_sized(fonts.bold, fonts.size_bold)
             imgui.text_colored(vec4(pal.secondary), tr("detail_title"))
-            if fonts.bold:
-                imgui.pop_font()
+            pop_font_if(p_b)
             imgui.separator()
             imgui.spacing()
 
@@ -1376,18 +1452,21 @@ def _render_sources_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPac
             imgui.text(f"{tr('detail_lang_label')}  {cur.meta.get('language', 'EN').upper()}")
             imgui.text(f"{tr('detail_provider_label')}  {cur.provider}")
             imgui.text(f"{tr('detail_hosting_label')}  {cur.hosting.upper()}")
-            imgui.spacing()
+            imgui.dummy(imgui.ImVec2(0.0, 10.0))
 
+            imgui.push_style_var(imgui.StyleVar_.frame_rounding, 16.0)
             begin_primary_button_style(pal)
             if imgui.button(f"{fa.ICON_FA_PLAY}  {tr('bind_stream_mpv')}", imgui.ImVec2(-1.0, 38.0)):
                 ctrl.start_stream(cur)
             end_primary_button_style()
-            imgui.spacing()
+            imgui.dummy(imgui.ImVec2(0.0, 4.0))
             if imgui.button(f"{fa.ICON_FA_DOWNLOAD}  {tr('bind_download')}", imgui.ImVec2(-1.0, 34.0)):
                 cands = [cur] + [x for x in filtered if x != cur]
                 ctrl.start_download(cands, st.queue or [cur.ffitem])
+            imgui.pop_style_var()
     imgui.end_child()
-    imgui.pop_style_color()
+    imgui.pop_style_var(4)
+    imgui.pop_style_color(2)
     imgui.end_popup()
 
 
@@ -1413,8 +1492,8 @@ def _render_scraper_status_table(statuses: dict[str, Any], pal: ThemePalette, he
 
 def _render_stream_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     st = ctrl.stream
-    _center_next_modal(540.0, 195.0)
-    opened, _ = imgui.begin_popup_modal("##stream_modal", st.open, imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize)
+    _center_next_modal(520.0, 190.0)
+    opened, _ = imgui.begin_popup_modal("##stream_modal", st.open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not st.open:
@@ -1422,13 +1501,11 @@ def _render_stream_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack
         imgui.end_popup()
         return
 
-    if fonts.bold:
-        imgui.push_font(fonts.bold, 0.0)
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
     imgui.text(f"{fa.ICON_FA_PLAY}  {st.status_text}")
-    if fonts.bold:
-        imgui.pop_font()
+    pop_font_if(p_b)
     imgui.spacing()
-    imgui.progress_bar(st.progress, imgui.ImVec2(-1.0, 26.0))
+    imgui.progress_bar(st.progress, imgui.ImVec2(-1.0, 24.0))
     imgui.spacing()
     if not st.playing_in_mpv and imgui.button(tr("btn_cancel"), imgui.ImVec2(140.0, 32.0)):
         ctrl.cancel_stream()
@@ -1438,8 +1515,8 @@ def _render_stream_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack
 
 def _render_download_progress_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     dm = ctrl.dl_modal
-    _center_next_modal(560.0, 210.0)
-    opened, _ = imgui.begin_popup_modal("##download_progress_modal", dm.open, imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize)
+    _center_next_modal(540.0, 200.0)
+    opened, _ = imgui.begin_popup_modal("##download_progress_modal", dm.open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not dm.open:
@@ -1447,13 +1524,11 @@ def _render_download_progress_modal(ctrl: GuiController, pal: ThemePalette, font
         imgui.end_popup()
         return
 
-    if fonts.bold:
-        imgui.push_font(fonts.bold, 0.0)
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
     imgui.text(tr("dl_file_label", filename=dl_tracker.filename))
-    if fonts.bold:
-        imgui.pop_font()
+    pop_font_if(p_b)
     imgui.spacing()
-    imgui.progress_bar(dl_tracker.percent / 100.0, imgui.ImVec2(-1.0, 26.0), f"{dl_tracker.percent}%")
+    imgui.progress_bar(dl_tracker.percent / 100.0, imgui.ImVec2(-1.0, 24.0), f"{dl_tracker.percent}%")
     speed_str = tr("dl_speed", speed=dl_tracker.speed) if dl_tracker.state == "running" else ""
     imgui.text(tr("dl_state_label", state=dl_tracker.state, speed_str=speed_str))
     if dm.total_queue > 1:
@@ -1462,8 +1537,8 @@ def _render_download_progress_modal(ctrl: GuiController, pal: ThemePalette, font
 
 
 def _render_downloads_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
-    _center_next_modal(760.0, 480.0)
-    opened, p_open = imgui.begin_popup_modal("##downloads_modal", ctrl.downloads_open, imgui.WindowFlags_.no_title_bar)
+    _center_next_modal(780.0, 490.0)
+    opened, p_open = imgui.begin_popup_modal("##downloads_modal", ctrl.downloads_open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not p_open or imgui.is_key_pressed(imgui.Key.escape):
@@ -1472,50 +1547,91 @@ def _render_downloads_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontP
         imgui.end_popup()
         return
 
-    if fonts.title:
-        imgui.push_font(fonts.title, 0.0)
-    imgui.text(f"{fa.ICON_FA_DOWNLOAD}  {tr('downloads_title')}")
-    if fonts.title:
-        imgui.pop_font()
-    imgui.same_line(imgui.get_window_width() - imgui.get_style().window_padding.x - 104.0)
-    if imgui.button(tr("btn_close"), imgui.ImVec2(86.0, 0.0)):
+    if _modal_header(tr("downloads_title"), fa.ICON_FA_DOWNLOAD, pal, fonts, "dls"):
         ctrl.downloads_open = False
         imgui.close_current_popup()
         imgui.end_popup()
         return
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
     imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 6.0))
 
-    if imgui.begin_table("##dl_hist_tbl", 4, imgui.TableFlags_.row_bg | imgui.TableFlags_.borders_inner_h | imgui.TableFlags_.sizing_stretch_prop):
-        imgui.table_setup_column(tr("col_file"), imgui.TableColumnFlags_.width_stretch, 0.50)
-        imgui.table_setup_column(tr("col_status"), imgui.TableColumnFlags_.width_fixed, 120.0)
-        imgui.table_setup_column(tr("col_progress"), imgui.TableColumnFlags_.width_fixed, 80.0)
-        imgui.table_setup_column(tr("col_speed"), imgui.TableColumnFlags_.width_fixed, 100.0)
-        imgui.table_headers_row()
+    has_live_dl = bool(dl_tracker.filename) and dl_tracker.state not in ("finished", "broken", "stopped", "")
+    panel_flags = imgui.ChildFlags_.borders | imgui.ChildFlags_.always_use_window_padding
+    imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.card))
+    imgui.push_style_color(imgui.Col_.border, vec4(pal.border))
+    imgui.push_style_var(imgui.StyleVar_.child_rounding, 10.0)
+    imgui.push_style_var(imgui.StyleVar_.child_border_size, 1.0)
+    imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(12.0, 12.0))
+    if imgui.begin_child("##dl_hist_card", imgui.ImVec2(0.0, 0.0), panel_flags):
+        if not has_live_dl and not dl_tracker.history:
+            _render_centered_message(tr("no_results"), pal, fonts)
+        elif imgui.begin_table("##dl_hist_tbl", 4, imgui.TableFlags_.row_bg | imgui.TableFlags_.borders_inner_h | imgui.TableFlags_.sizing_stretch_prop | imgui.TableFlags_.no_saved_settings):
+            imgui.table_setup_column(tr("col_file"), imgui.TableColumnFlags_.width_stretch, 0.50)
+            imgui.table_setup_column(tr("col_status"), imgui.TableColumnFlags_.width_fixed, 120.0)
+            imgui.table_setup_column(tr("col_progress"), imgui.TableColumnFlags_.width_fixed, 80.0)
+            imgui.table_setup_column(tr("col_speed"), imgui.TableColumnFlags_.width_fixed, 100.0)
+            imgui.table_headers_row()
 
-        if dl_tracker.state not in ("finished", "broken", "stopped", "") and dl_tracker.filename:
-            imgui.table_next_row()
-            imgui.table_set_column_index(0); imgui.text(dl_tracker.filename)
-            imgui.table_set_column_index(1); imgui.text_colored(vec4(pal.gold), dl_tracker.state)
-            imgui.table_set_column_index(2); imgui.text(f"{dl_tracker.percent}%")
-            imgui.table_set_column_index(3); imgui.text(f"{dl_tracker.speed} MB/s")
+            if has_live_dl:
+                imgui.table_next_row()
+                imgui.table_set_column_index(0); imgui.text(dl_tracker.filename)
+                imgui.table_set_column_index(1); imgui.text_colored(vec4(pal.gold), dl_tracker.state)
+                imgui.table_set_column_index(2); imgui.text(f"{dl_tracker.percent}%")
+                imgui.table_set_column_index(3); imgui.text(f"{dl_tracker.speed} MB/s")
 
-        for item in dl_tracker.history:
-            imgui.table_next_row()
-            st = item.get("state", "")
-            col = pal.green if st == "finished" else (pal.red if st in ("broken", "error") else pal.text)
-            imgui.table_set_column_index(0); imgui.text(str(item.get("filename", "")))
-            imgui.table_set_column_index(1); imgui.text_colored(vec4(col), st)
-            imgui.table_set_column_index(2); imgui.text(f"{item.get('percent', 0)}%")
-            imgui.table_set_column_index(3); imgui.text(f"{item.get('speed', '0')} MB/s")
-        imgui.end_table()
+            for item in dl_tracker.history:
+                imgui.table_next_row()
+                st = item.get("state", "")
+                col = pal.green if st == "finished" else (pal.red if st in ("broken", "error") else pal.text)
+                imgui.table_set_column_index(0); imgui.text(str(item.get("filename", "")))
+                imgui.table_set_column_index(1); imgui.text_colored(vec4(col), st)
+                imgui.table_set_column_index(2); imgui.text(f"{item.get('percent', 0)}%")
+                imgui.table_set_column_index(3); imgui.text(f"{item.get('speed', '0')} MB/s")
+            imgui.end_table()
+    imgui.end_child()
+    imgui.pop_style_var(3)
+    imgui.pop_style_color(2)
 
     imgui.end_popup()
+
+
+# ------------------------------------------------------------------
+# Custom Modern Settings Modal (Left Category Rail + Card Rows + Pill Switches)
+# ------------------------------------------------------------------
+
+
+def _setting_row_split(label: str, pal: ThemePalette, fonts: FontPack, ctrl_w: float, draw_ctrl) -> None:
+    """Render clean left label + right-aligned custom control inside a setting card."""
+    avail_w = imgui.get_content_region_avail().x
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
+    imgui.align_text_to_frame_padding()
+    imgui.text(_fit_text(label.rstrip(":"), max(120.0, avail_w - ctrl_w - 18.0)))
+    pop_font_if(p_b)
+
+    imgui.same_line(max(140.0, avail_w - ctrl_w))
+    draw_ctrl()
+
+
+def _setting_input_row(uid: str, label: str, val: str, pal: ThemePalette, fonts: FontPack, password: bool = False) -> str:
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
+    imgui.text(label.rstrip(":"))
+    pop_font_if(p_b)
+    imgui.push_style_color(imgui.Col_.frame_bg, vec4(pal.surface))
+    imgui.push_style_color(imgui.Col_.frame_bg_hovered, vec4(pal.card_hover))
+    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 9.0)
+    imgui.set_next_item_width(-1.0)
+    flags = imgui.InputTextFlags_.password if password else 0
+    _, new_val = imgui.input_text(f"##sinp_{uid}", val, flags)
+    imgui.pop_style_var()
+    imgui.pop_style_color(2)
+    return new_val
 
 
 def _render_settings_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     s = ctrl.settings_draft
-    _center_next_modal(740.0, 560.0)
-    opened, p_open = imgui.begin_popup_modal("##settings_modal", s.open, imgui.WindowFlags_.no_title_bar)
+    _center_next_modal(840.0, 580.0)
+    opened, p_open = imgui.begin_popup_modal("##settings_modal", s.open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not p_open or imgui.is_key_pressed(imgui.Key.escape):
@@ -1524,128 +1640,226 @@ def _render_settings_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPa
         imgui.end_popup()
         return
 
-    if fonts.title:
-        imgui.push_font(fonts.title, 0.0)
-    imgui.text(f"{fa.ICON_FA_GEAR}  {tr('settings_title')}")
-    if fonts.title:
-        imgui.pop_font()
+    if _modal_header(tr("settings_title"), fa.ICON_FA_GEAR, pal, fonts, "settings"):
+        s.open = False
+        imgui.close_current_popup()
+        imgui.end_popup()
+        return
+
+    p_sm = push_font_sized(fonts.small, fonts.size_small)
     imgui.text_colored(vec4(pal.text_muted), tr("settings_hint"))
+    pop_font_if(p_sm)
+    imgui.dummy(imgui.ImVec2(0.0, 6.0))
     imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 8.0))
 
-    body_h = imgui.get_content_region_avail().y - 48.0
-    if imgui.begin_child("##settings_tabs_area", imgui.ImVec2(0.0, body_h), imgui.ChildFlags_.none):
-        if imgui.begin_tab_bar("##settings_tabs"):
-            if imgui.begin_tab_item(tr("tab_general"))[0]:
-                imgui.spacing()
-                s.ui_lang = _combo_val(tr("set_ui_lang"), s.ui_lang, [("en", "English"), ("pl", "Polski")])
-                s.providers_lang = _combo_val(
-                    tr("set_sources_lang"),
-                    s.providers_lang,
-                    [("Polish", tr("opt_lang_pl")), ("English", tr("opt_lang_en")), ("Polish+English", tr("opt_lang_both"))],
-                )
-                s.theme = _combo_val(
-                    tr("set_theme"),
-                    s.theme,
-                    [
-                        ("fanfilm-purple", tr("gui_theme_purple")),
-                        ("fanfilm-gold", tr("gui_theme_gold")),
-                        ("fanfilm-crimson", tr("gui_theme_crimson")),
-                    ],
-                )
-                s.anime_title_lang = _combo_val(
-                    tr("set_anime_title"),
-                    s.anime_title_lang,
-                    [("romaji", tr("opt_anime_romaji")), ("english", tr("opt_anime_english"))],
-                )
-                _, s.advanced_mode = imgui.checkbox(tr("set_adv_mode"), s.advanced_mode)
-                imgui.end_tab_item()
+    body_h = imgui.get_content_region_avail().y - 74.0
+    nav_w = 186.0
 
-            if imgui.begin_tab_item(tr("tab_paths"))[0]:
-                imgui.spacing()
-                _, s.movie_path = imgui.input_text(tr("set_movie_path"), s.movie_path)
-                _, s.tv_path = imgui.input_text(tr("set_tv_path"), s.tv_path)
-                imgui.end_tab_item()
+    # Left Category Rail (symmetric padding, non-scrollable, crisp hairline border)
+    imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.rail))
+    imgui.push_style_color(imgui.Col_.border, vec4(pal.border))
+    imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(10.0, 10.0))
+    imgui.push_style_var(imgui.StyleVar_.child_border_size, 1.0)
+    rail_flags = imgui.ChildFlags_.borders | imgui.ChildFlags_.always_use_window_padding
+    if imgui.begin_child("##set_nav_rail", imgui.ImVec2(nav_w, body_h), rail_flags, _LOCKED_CHILD_FLAGS):
+        tabs = [
+            (0, fa.ICON_FA_SLIDERS, tr("tab_general")),
+            (1, fa.ICON_FA_FOLDER_OPEN, tr("tab_paths")),
+            (2, fa.ICON_FA_MAGNET, tr("tab_torrents")),
+            (3, fa.ICON_FA_SIGNAL, tr("tab_discord")),
+            (4, fa.ICON_FA_ROTATE, tr("tab_updates")),
+        ]
+        for tidx, ticon, tlbl in tabs:
+            active = s.active_tab == tidx
+            if active:
+                begin_primary_button_style(pal)
+            else:
+                imgui.push_style_color(imgui.Col_.button, vec4((0.0, 0.0, 0.0, 0.0)))
+                imgui.push_style_color(imgui.Col_.button_hovered, vec4(pal.card))
+                imgui.push_style_color(imgui.Col_.button_active, vec4(pal.card_hover))
+            imgui.push_style_var(imgui.StyleVar_.button_text_align, imgui.ImVec2(0.0, 0.5))
+            imgui.push_style_var(imgui.StyleVar_.frame_rounding, 9.0)
+            if imgui.button(f"  {ticon}   {tlbl}##stab_{tidx}", imgui.ImVec2(-1.0, 36.0)):
+                s.active_tab = tidx
+            imgui.pop_style_var(2)
+            if active:
+                end_primary_button_style()
+            else:
+                imgui.pop_style_color(3)
+    imgui.end_child()
+    imgui.pop_style_var(2)
+    imgui.pop_style_color(2)
 
-            if imgui.begin_tab_item(tr("tab_torrents"))[0]:
-                imgui.spacing()
-                s.torrent_engine = _combo_val(
-                    tr("set_torrent_engine"),
-                    s.torrent_engine,
-                    [("qbittorrent", tr("opt_engine_qb")), ("webtorrent", tr("opt_engine_wt"))],
+    imgui.same_line(spacing=14.0)
+
+    # Right Scrollable Settings Content Cards
+    if imgui.begin_child("##set_content_pane", imgui.ImVec2(0.0, body_h), imgui.ChildFlags_.none):
+        ctrl_col_w = 262.0
+        if s.active_tab == 0:
+            def _lang_appearance():
+                _setting_row_split(
+                    tr("set_ui_lang"), pal, fonts, ctrl_col_w,
+                    lambda: setattr(s, "ui_lang", segmented_control("uilang", s.ui_lang, [("en", "English"), ("pl", "Polski")], pal, ctrl_col_w)),
                 )
-                _, s.torrentio_url = imgui.input_text(tr("set_torrentio_url"), s.torrentio_url)
-                _, s.qb_url = imgui.input_text(tr("set_qb_url"), s.qb_url)
-                _, s.qb_user = imgui.input_text(tr("set_qb_user"), s.qb_user)
-                _, s.qb_pass = imgui.input_text(tr("set_qb_pass"), s.qb_pass, imgui.InputTextFlags_.password)
-                _, s.buf_threshold = imgui.input_text(tr("set_buf_threshold"), s.buf_threshold)
+                imgui.dummy(imgui.ImVec2(0.0, 4.0))
                 imgui.separator()
-                _, s.seeding_limits = imgui.checkbox(tr("set_seeding_limits"), s.seeding_limits)
-                _, s.ratio_limit = imgui.input_text(tr("set_ratio_limit"), s.ratio_limit)
-                _, s.time_limit = imgui.input_text(tr("set_time_limit"), s.time_limit)
-                s.seed_action = _combo_val(
-                    tr("set_seed_action"),
-                    s.seed_action,
-                    [("stop", tr("opt_seed_stop")), ("delete", tr("opt_seed_delete"))],
+                imgui.dummy(imgui.ImVec2(0.0, 4.0))
+                _setting_row_split(
+                    tr("set_theme"), pal, fonts, ctrl_col_w,
+                    lambda: setattr(s, "theme", styled_dropdown("theme", s.theme, [("fanfilm-purple", tr("gui_theme_purple")), ("fanfilm-gold", tr("gui_theme_gold")), ("fanfilm-crimson", tr("gui_theme_crimson"))], pal, ctrl_col_w)),
                 )
-                imgui.end_tab_item()
 
-            if imgui.begin_tab_item(tr("tab_discord"))[0]:
-                imgui.spacing()
-                _, s.discord_enabled = imgui.checkbox(tr("set_rpc_enable"), s.discord_enabled)
-                _, s.discord_client_id = imgui.input_text(tr("set_rpc_client_id"), s.discord_client_id)
-                _, s.rpc_menu = imgui.checkbox(tr("set_rpc_menu"), s.rpc_menu)
-                _, s.rpc_scraping = imgui.checkbox(tr("set_rpc_scraping"), s.rpc_scraping)
-                _, s.rpc_watching = imgui.checkbox(tr("set_rpc_watching"), s.rpc_watching)
-                _, s.rpc_time = imgui.checkbox(tr("set_rpc_time"), s.rpc_time)
-                _, s.rpc_images = imgui.checkbox(tr("set_rpc_images"), s.rpc_images)
-                imgui.end_tab_item()
+            setting_card("gen_ui", pal, _lang_appearance)
 
-            if imgui.begin_tab_item(tr("tab_updates"))[0]:
-                imgui.spacing()
+            def _sources_playback():
+                _setting_row_split(
+                    tr("set_sources_lang"), pal, fonts, ctrl_col_w,
+                    lambda: setattr(s, "providers_lang", styled_dropdown("plang", s.providers_lang, [("Polish", tr("opt_lang_pl")), ("English", tr("opt_lang_en")), ("Polish+English", tr("opt_lang_both"))], pal, ctrl_col_w)),
+                )
+                imgui.dummy(imgui.ImVec2(0.0, 4.0))
+                imgui.separator()
+                imgui.dummy(imgui.ImVec2(0.0, 4.0))
+                _setting_row_split(
+                    tr("set_anime_title"), pal, fonts, ctrl_col_w,
+                    lambda: setattr(s, "anime_title_lang", segmented_control("atitle", s.anime_title_lang, [("romaji", "Romaji"), ("english", "English")], pal, ctrl_col_w)),
+                )
+                imgui.dummy(imgui.ImVec2(0.0, 4.0))
+                imgui.separator()
+                imgui.dummy(imgui.ImVec2(0.0, 4.0))
+                _setting_row_split(
+                    tr("set_adv_mode"), pal, fonts, 46.0,
+                    lambda: setattr(s, "advanced_mode", toggle_switch("adv", s.advanced_mode, pal)),
+                )
+
+            setting_card("gen_src", pal, _sources_playback)
+
+        elif s.active_tab == 1:
+            def _paths():
+                s.movie_path = _setting_input_row("mpath", tr("set_movie_path"), s.movie_path, pal, fonts)
+                imgui.dummy(imgui.ImVec2(0.0, 8.0))
+                s.tv_path = _setting_input_row("tpath", tr("set_tv_path"), s.tv_path, pal, fonts)
+
+            setting_card("paths_card", pal, _paths)
+
+        elif s.active_tab == 2:
+            def _tor_engine():
+                _setting_row_split(
+                    tr("set_torrent_engine"), pal, fonts, ctrl_col_w,
+                    lambda: setattr(s, "torrent_engine", segmented_control("teng", s.torrent_engine, [("qbittorrent", "qBittorrent"), ("webtorrent", "WebTorrent")], pal, ctrl_col_w)),
+                )
+                imgui.dummy(imgui.ImVec2(0.0, 8.0))
+                s.torrentio_url = _setting_input_row("turl", tr("set_torrentio_url"), s.torrentio_url, pal, fonts)
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                s.qb_url = _setting_input_row("qurl", tr("set_qb_url"), s.qb_url, pal, fonts)
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                s.qb_user = _setting_input_row("quser", tr("set_qb_user"), s.qb_user, pal, fonts)
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                s.qb_pass = _setting_input_row("qpass", tr("set_qb_pass"), s.qb_pass, pal, fonts, password=True)
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                s.buf_threshold = _setting_input_row("tbuf", tr("set_buf_threshold"), s.buf_threshold, pal, fonts)
+
+            setting_card("tor_main", pal, _tor_engine)
+
+            def _tor_seed():
+                _setting_row_split(
+                    tr("set_seeding_limits"), pal, fonts, 46.0,
+                    lambda: setattr(s, "seeding_limits", toggle_switch("seedlim", s.seeding_limits, pal)),
+                )
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                s.ratio_limit = _setting_input_row("srat", tr("set_ratio_limit"), s.ratio_limit, pal, fonts)
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                s.time_limit = _setting_input_row("stim", tr("set_time_limit"), s.time_limit, pal, fonts)
+                imgui.dummy(imgui.ImVec2(0.0, 8.0))
+                _setting_row_split(
+                    tr("set_seed_action"), pal, fonts, ctrl_col_w,
+                    lambda: setattr(s, "seed_action", styled_dropdown("sact", s.seed_action, [("stop", tr("opt_seed_stop")), ("delete", tr("opt_seed_delete"))], pal, ctrl_col_w)),
+                )
+
+            setting_card("tor_seed", pal, _tor_seed)
+
+        elif s.active_tab == 3:
+            def _discord_main():
+                _setting_row_split(
+                    tr("set_rpc_enable"), pal, fonts, 46.0,
+                    lambda: setattr(s, "discord_enabled", toggle_switch("rpc_en", s.discord_enabled, pal)),
+                )
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                s.discord_client_id = _setting_input_row("rpcid", tr("set_rpc_client_id"), s.discord_client_id, pal, fonts)
+
+            setting_card("rpc_main", pal, _discord_main)
+
+            def _discord_opts():
+                for key, label_key in (
+                    ("rpc_menu", "set_rpc_menu"),
+                    ("rpc_scraping", "set_rpc_scraping"),
+                    ("rpc_watching", "set_rpc_watching"),
+                    ("rpc_time", "set_rpc_time"),
+                    ("rpc_images", "set_rpc_images"),
+                ):
+                    _setting_row_split(
+                        tr(label_key), pal, fonts, 46.0,
+                        lambda k=key: setattr(s, k, toggle_switch(k, getattr(s, k), pal)),
+                    )
+                    imgui.dummy(imgui.ImVec2(0.0, 4.0))
+
+            setting_card("rpc_opts", pal, _discord_opts)
+
+        elif s.active_tab == 4:
+            def _updates():
+                p_b = push_font_sized(fonts.bold, fonts.size_bold)
                 imgui.text(tr("set_current_version", version=__version__))
-                _, s.update_check = imgui.checkbox(tr("set_update_check"), s.update_check)
-                imgui.spacing()
+                pop_font_if(p_b)
+                imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                _setting_row_split(
+                    tr("set_update_check"), pal, fonts, 46.0,
+                    lambda: setattr(s, "update_check", toggle_switch("updchk", s.update_check, pal)),
+                )
+                imgui.dummy(imgui.ImVec2(0.0, 8.0))
                 if ctrl.update_status_msg:
                     imgui.text_colored(vec4(pal.secondary), ctrl.update_status_msg)
-                imgui.spacing()
-                if imgui.button(tr("btn_check_updates")):
+                    imgui.dummy(imgui.ImVec2(0.0, 6.0))
+                chk_lbl = f"{fa.ICON_FA_ROTATE}  {tr('btn_check_updates')}"
+                chk_w = max(200.0, imgui.calc_text_size(chk_lbl).x + 36.0)
+                if imgui.button(chk_lbl, imgui.ImVec2(chk_w, 34.0)):
                     ctrl.check_updates_async(manual=True)
                 if ctrl.available_update and not ctrl.update_installed and not ctrl.update_installing:
-                    imgui.same_line()
+                    imgui.same_line(spacing=8.0)
+                    inst_lbl = tr("btn_install_update")
+                    inst_w = max(160.0, imgui.calc_text_size(inst_lbl).x + 36.0)
                     begin_primary_button_style(pal)
-                    if imgui.button(tr("btn_install_update")):
+                    if imgui.button(inst_lbl, imgui.ImVec2(inst_w, 34.0)):
                         ctrl.install_update_async()
                     end_primary_button_style()
-                imgui.end_tab_item()
 
-            imgui.end_tab_bar()
+            setting_card("upd_card", pal, _updates)
     imgui.end_child()
 
+    # Clean bottom footer bar right-aligned
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
     imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 6.0))
+
+    footer_right = imgui.get_window_width() - imgui.get_style().window_padding.x - 252.0
+    imgui.set_cursor_pos_x(max(18.0, footer_right))
+    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 18.0)
+    if imgui.button(tr("btn_cancel"), imgui.ImVec2(118.0, 36.0)):
+        s.open = False
+        imgui.close_current_popup()
+    imgui.same_line(spacing=10.0)
     begin_primary_button_style(pal)
-    if imgui.button(tr("btn_save"), imgui.ImVec2(120.0, 34.0)):
+    if imgui.button(f"{fa.ICON_FA_CHECK}  {tr('btn_save')}", imgui.ImVec2(124.0, 36.0)):
         ctrl.save_settings()
         imgui.close_current_popup()
     end_primary_button_style()
-    imgui.same_line()
-    if imgui.button(tr("btn_cancel"), imgui.ImVec2(120.0, 34.0)):
-        s.open = False
-        imgui.close_current_popup()
+    imgui.pop_style_var()
     imgui.end_popup()
 
 
-def _combo_val(label: str, current_key: str, options: list[tuple[str, str]]) -> str:
-    keys = [k for k, _ in options]
-    labels = [lbl for _, lbl in options]
-    idx = keys.index(current_key) if current_key in keys else 0
-    changed, new_idx = imgui.combo(label, idx, labels)
-    return keys[new_idx] if changed else keys[idx]
-
-
-def _render_confirm_modal(ctrl: GuiController, pal: ThemePalette) -> None:
+def _render_confirm_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     cm = ctrl.confirm
-    _center_next_modal(460.0, 175.0)
-    opened, p_open = imgui.begin_popup_modal("##confirm_modal", cm.open, imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize)
+    _center_next_modal(460.0, 180.0)
+    opened, p_open = imgui.begin_popup_modal("##confirm_modal", cm.open, _MODAL_STATIC_FLAGS)
     if not opened:
         return
     if not p_open:
@@ -1654,44 +1868,52 @@ def _render_confirm_modal(ctrl: GuiController, pal: ThemePalette) -> None:
         imgui.end_popup()
         return
 
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
     imgui.text_colored(vec4(pal.secondary), cm.title)
+    pop_font_if(p_b)
     imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
     imgui.push_text_wrap_pos(0.0)
     imgui.text(cm.message)
     imgui.pop_text_wrap_pos()
-    imgui.spacing()
+    imgui.dummy(imgui.ImVec2(0.0, 12.0))
 
+    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 16.0)
     begin_primary_button_style(pal)
-    if imgui.button(tr("btn_yes"), imgui.ImVec2(100.0, 32.0)):
+    if imgui.button(tr("btn_yes"), imgui.ImVec2(105.0, 34.0)):
         cb = cm.on_confirm
         cm.open = False
         imgui.close_current_popup()
         if cb:
             cb()
     end_primary_button_style()
-    imgui.same_line()
-    if imgui.button(tr("btn_no"), imgui.ImVec2(100.0, 32.0)):
+    imgui.same_line(spacing=10.0)
+    if imgui.button(tr("btn_no"), imgui.ImVec2(105.0, 34.0)):
         cb = cm.on_cancel
         cm.open = False
         imgui.close_current_popup()
         if cb:
             cb()
+    imgui.pop_style_var()
     imgui.end_popup()
 
 
-def _render_alert_modal(ctrl: GuiController, pal: ThemePalette) -> None:
+def _render_alert_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
     has_alert = bool(ctrl.alert_message)
     _center_next_modal(520.0, 200.0)
-    opened, _ = imgui.begin_popup_modal("##alert_modal", has_alert, imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize)
+    opened, _ = imgui.begin_popup_modal("##alert_modal", has_alert, _MODAL_STATIC_FLAGS)
     if not opened:
         return
+    p_b = push_font_sized(fonts.bold, fonts.size_bold)
     imgui.text_colored(vec4(pal.red), f"{fa.ICON_FA_TRIANGLE_EXCLAMATION}  {tr('error_prefix')}")
+    pop_font_if(p_b)
     imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
     imgui.push_text_wrap_pos(0.0)
     imgui.text(ctrl.alert_message)
     imgui.pop_text_wrap_pos()
-    imgui.spacing()
-    if imgui.button("OK", imgui.ImVec2(100.0, 32.0)):
+    imgui.dummy(imgui.ImVec2(0.0, 12.0))
+    if imgui.button("OK", imgui.ImVec2(105.0, 34.0)):
         ctrl.alert_message = ""
         imgui.close_current_popup()
     imgui.end_popup()
@@ -1708,7 +1930,7 @@ def _render_toasts(ctrl: GuiController, pal: ThemePalette) -> None:
     for toast in reversed(ctrl.toasts):
         sz = imgui.calc_text_size(toast.message)
         bw = max(240.0, min(460.0, sz.x + 30.0))
-        bh = 36.0
+        bh = 38.0
         y -= bh
         p0 = imgui.ImVec2(right - bw, y)
         p1 = imgui.ImVec2(right, y + bh)
@@ -1717,7 +1939,7 @@ def _render_toasts(ctrl: GuiController, pal: ThemePalette) -> None:
             "warning": pal.gold,
             "error": pal.red,
         }.get(toast.severity, pal.secondary)
-        dl.add_rect_filled(p0, p1, u32(pal.card), 8.0)
-        dl.add_rect(p0, p1, u32(accent), 8.0, 1.5)
-        dl.add_text(imgui.ImVec2(p0.x + 12.0, p0.y + 9.0), u32(pal.text), _fit_text(toast.message, bw - 24.0))
+        dl.add_rect_filled(p0, p1, u32(pal.card), 10.0)
+        dl.add_rect(p0, p1, u32(accent), 10.0, 1.5)
+        dl.add_text(imgui.ImVec2(p0.x + 14.0, p0.y + 10.0), u32(pal.text), _fit_text(toast.message, bw - 28.0))
         y -= 8.0
