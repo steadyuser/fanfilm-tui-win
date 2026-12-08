@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from imgui_bundle import hello_imgui
+from imgui_bundle import hello_imgui, imgui
 
 from gui.controller import GuiController
 from gui.textures import PosterTextureCache
@@ -27,7 +27,7 @@ def run_gui(hidden: bool = False, max_frames: int = 0) -> None:
     params.ini_disable = True
 
     params.imgui_window_params.default_imgui_window_type = (
-        hello_imgui.DefaultImGuiWindowType.provide_full_screen_window
+        hello_imgui.DefaultImGuiWindowType.no_default_window
     )
     params.imgui_window_params.show_menu_bar = False
     params.imgui_window_params.show_status_bar = False
@@ -63,7 +63,23 @@ def run_gui(hidden: bool = False, max_frames: int = 0) -> None:
 
         params.fps_idling.enable_idling = not (ctrl.has_active_work or textures.has_pending)
 
-        render_main_window(ctrl, textures, pal, fonts)
+        vp = imgui.get_main_viewport()
+        imgui.set_next_window_pos(vp.work_pos, imgui.Cond_.always)
+        imgui.set_next_window_size(vp.work_size, imgui.Cond_.always)
+        imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(0.0, 0.0))
+        imgui.push_style_var(imgui.StyleVar_.window_rounding, 0.0)
+        imgui.push_style_var(imgui.StyleVar_.window_border_size, 0.0)
+        flags = (
+            imgui.WindowFlags_.no_title_bar
+            | imgui.WindowFlags_.no_resize
+            | imgui.WindowFlags_.no_move
+            | imgui.WindowFlags_.no_collapse
+            | imgui.WindowFlags_.no_bring_to_front_on_focus
+        )
+        if imgui.begin("##fanfilm_root", None, flags):
+            render_main_window(ctrl, textures, pal, fonts)
+        imgui.end()
+        imgui.pop_style_var(3)
 
         if max_frames > 0:
             state["frames"] = int(state["frames"] or 0) + 1

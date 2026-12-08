@@ -231,23 +231,22 @@ def _render_home_cinema(
 ) -> None:
     avail_w = imgui.get_content_region_avail().x
     margin_x = 20.0
-    inner_w = max(380.0, avail_w - margin_x * 2.0)
+    right_pad = 12.0 if imgui.get_scroll_max_y() > 0.0 else margin_x
+    inner_w = max(380.0, avail_w - margin_x - right_pad)
     win_h = imgui.get_window_height()
     hero_h = max(370.0, min(465.0, win_h * 0.54))
 
-    imgui.dummy(imgui.ImVec2(0.0, 14.0))
+    imgui.dummy(imgui.ImVec2(0.0, 16.0))
     imgui.set_cursor_pos_x(margin_x)
     _render_hero_stage(ctrl, textures, pal, fonts, inner_w, hero_h, show_side_cards=True)
 
     imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
     if ctrl.last_watched_entries:
-        imgui.set_cursor_pos_x(margin_x)
-        _render_continue_shelf(ctrl, textures, pal, fonts, inner_w)
+        _render_continue_shelf(ctrl, textures, pal, fonts, margin_x, inner_w)
         imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
     filtered_trending = [it for _, it in ctrl.filtered_items()]
-    imgui.set_cursor_pos_x(margin_x)
     _render_poster_shelf(
         ctrl,
         textures,
@@ -256,13 +255,13 @@ def _render_home_cinema(
         shelf_id="shelf_trending",
         title=tr("trending_now"),
         items=filtered_trending,
+        x_pad=margin_x,
         avail_w=inner_w,
         on_header_click=lambda: ctrl.select_section("menu-popular"),
     )
     imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
     if ctrl.shelf_popular:
-        imgui.set_cursor_pos_x(margin_x)
         _render_poster_shelf(
             ctrl,
             textures,
@@ -271,13 +270,13 @@ def _render_home_cinema(
             shelf_id="shelf_popular",
             title=tr("new_noteworthy"),
             items=_filter_item_list(ctrl.shelf_popular, ctrl.media_filter),
+            x_pad=margin_x,
             avail_w=inner_w,
             on_header_click=lambda: ctrl.select_section("menu-popular"),
         )
         imgui.dummy(imgui.ImVec2(0.0, 18.0))
 
     if ctrl.shelf_top_rated:
-        imgui.set_cursor_pos_x(margin_x)
         _render_poster_shelf(
             ctrl,
             textures,
@@ -286,10 +285,11 @@ def _render_home_cinema(
             shelf_id="shelf_top",
             title=tr("top_rated_now"),
             items=_filter_item_list(ctrl.shelf_top_rated, ctrl.media_filter),
+            x_pad=margin_x,
             avail_w=inner_w,
             on_header_click=lambda: ctrl.select_section("menu-top-rated"),
         )
-    imgui.dummy(imgui.ImVec2(0.0, 26.0))
+    imgui.dummy(imgui.ImVec2(0.0, 20.0))
 
 
 def _filter_item_list(items: list[Any], media_filter: str) -> list[Any]:
@@ -690,12 +690,15 @@ def _render_continue_shelf(
     textures: PosterTextureCache,
     pal: ThemePalette,
     fonts: FontPack,
+    x_pad: float,
     avail_w: float,
 ) -> None:
+    imgui.set_cursor_pos_x(x_pad)
     go_l, go_r = _render_shelf_header(tr("continue_watching"), "continue", pal, fonts, avail_w, on_header_click=lambda: ctrl.select_section("menu-progress"))
     imgui.dummy(imgui.ImVec2(0.0, 6.0))
     card_w, card_h = 228.0, 128.0
 
+    imgui.set_cursor_pos_x(x_pad)
     if imgui.begin_child("##shelf_row_continue", imgui.ImVec2(avail_w, card_h + 6.0), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
         _apply_horizontal_scroll(ctrl, "continue", go_l, go_r, step_px=480.0)
         dl = imgui.get_window_draw_list()
@@ -750,14 +753,17 @@ def _render_poster_shelf(
     shelf_id: str,
     title: str,
     items: list[Any],
+    x_pad: float,
     avail_w: float,
     on_header_click=None,
 ) -> None:
+    imgui.set_cursor_pos_x(x_pad)
     go_l, go_r = _render_shelf_header(title, shelf_id, pal, fonts, avail_w, on_header_click=on_header_click)
     imgui.dummy(imgui.ImVec2(0.0, 6.0))
     card_w, poster_h = 154.0, 228.0
     total_h = poster_h + 44.0
 
+    imgui.set_cursor_pos_x(x_pad)
     if imgui.begin_child(f"##row_{shelf_id}", imgui.ImVec2(avail_w, total_h), imgui.ChildFlags_.none, _LOCKED_CHILD_FLAGS):
         _apply_horizontal_scroll(ctrl, shelf_id, go_l, go_r)
         if not items:
