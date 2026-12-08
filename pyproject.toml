@@ -9,6 +9,7 @@ description = "FanFilm TUI - terminalowy agregator filmow, seriali i anime (Text
 requires-python = ">=3.12"
 readme = "README.md"
 dependencies = [
+    "imgui-bundle>=1.93,<2",
     "textual>=8.2,<9",
     "rich>=14,<16",
     "pillow>=11,<13",
@@ -32,6 +33,7 @@ dev = [
 ]
 
 [project.scripts]
+fanfilm-gui = "fanfilm_gui:main"
 fanfilm-tui = "fanfilm_tui:main"
 
 [project.urls]
@@ -39,8 +41,8 @@ Repository = "https://github.com/steadyuser/fanfilm-tui-win"
 Upstream = "https://github.com/4zjata/fanfilm-tui"
 
 [tool.setuptools]
-packages = ["tui", "tui.screens", "tui.components", "fanfilm_core", "fanfilm_resolveurl"]
-py-modules = ["fanfilm_tui"]
+packages = ["gui", "tui", "tui.screens", "tui.components", "fanfilm_core", "fanfilm_resolveurl"]
+py-modules = ["fanfilm_gui", "fanfilm_tui"]
 include-package-data = false
 
 [tool.setuptools.package-dir]

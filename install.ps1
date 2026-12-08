@@ -527,7 +527,7 @@ function Install-FanFilmEnvironment {
             }
         }
         $packages = @(
-            "textual", "rich", "pillow", "requests", "requests-cache",
+            "imgui-bundle", "textual", "rich", "pillow", "requests", "requests-cache",
             "textual-image", "pynacl", "six", "pypresence", "anyascii", "yt-dlp"
         )
         & $UvExe pip install --python $venvPython @packages | Out-Host
@@ -574,8 +574,25 @@ function Install-GlobalLauncher {
         $launchLine
     ) -join "`r`n"
     Set-Content -LiteralPath $cmdPath -Value $cmdContent -Encoding Ascii
+    $guiCmdPath = Join-Path $shimDir "fanfilm-gui.cmd"
+    $venvPythonw = Join-Path $VenvScripts "pythonw.exe"
+    $guiLaunchExe = if (Test-Path -LiteralPath $venvPythonw -PathType Leaf) { $venvPythonw } else { $venvPython }
+    $guiEntryScript = Join-Path $AppDir "fanfilm_gui.py"
+    $guiLaunchLine = if (Test-Path -LiteralPath (Join-Path $AppDir "pyproject.toml") -PathType Leaf) {
+        "`"$venvPython`" -m fanfilm_gui %*"
+    } else {
+        "`"$venvPython`" `"$guiEntryScript`" %*"
+    }
+    $guiCmdContent = @(
+        "@echo off",
+        "setlocal",
+        "set `"PATH=$VenvScripts;%PATH%`"",
+        $guiLaunchLine
+    ) -join "`r`n"
+    Set-Content -LiteralPath $guiCmdPath -Value $guiCmdContent -Encoding Ascii
     Add-UserPath $shimDir
     Write-Ok "Command installed: $cmdPath"
+    Write-Ok "Command installed: $guiCmdPath"
 
     if (-not $NoShortcut) {
         try {
@@ -595,6 +612,15 @@ function Install-GlobalLauncher {
             $shortcut.Description = "FanFilm TUI"
             $shortcut.Save()
             Write-Ok "Start Menu shortcut created: $shortcutPath"
+
+            $guiShortcutPath = Join-Path $startMenuDir "FanFilm.lnk"
+            $guiShortcut = $wsh.CreateShortcut($guiShortcutPath)
+            $guiShortcut.TargetPath = $guiLaunchExe
+            $guiShortcut.Arguments = "-m fanfilm_gui"
+            $guiShortcut.WorkingDirectory = $AppDir
+            $guiShortcut.Description = "FanFilm Desktop"
+            $guiShortcut.Save()
+            Write-Ok "Start Menu shortcut created: $guiShortcutPath"
         } catch {
             Write-Warn "Could not create Start Menu shortcut: $($_.Exception.Message)"
         }
