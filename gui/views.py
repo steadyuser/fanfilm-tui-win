@@ -54,6 +54,8 @@ def render_main_window(
         imgui.open_popup("##confirm_modal")
     elif ctrl.settings_draft.open:
         imgui.open_popup("##settings_modal")
+    elif ctrl.logs.open:
+        imgui.open_popup("##logs_modal")
     elif ctrl.downloads_open:
         imgui.open_popup("##downloads_modal")
     elif ctrl.dl_modal.open:
@@ -98,6 +100,7 @@ def render_main_window(
     _render_stream_modal(ctrl, pal, fonts)
     _render_download_progress_modal(ctrl, pal, fonts)
     _render_downloads_modal(ctrl, pal, fonts)
+    _render_logs_modal(ctrl, pal, fonts)
     _render_settings_modal(ctrl, pal, fonts)
     _render_confirm_modal(ctrl, pal, fonts)
     _render_alert_modal(ctrl, pal, fonts)
@@ -136,6 +139,7 @@ def _render_icon_rail(ctrl: GuiController, pal: ThemePalette, width: float) -> N
             imgui.set_tooltip(f"FanFilm v{__version__}")
 
         imgui.set_cursor_pos_y(76.0)
+        imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(0.0, 6.0))
 
         nav_items = [
             ("menu-search", fa.ICON_FA_MAGNIFYING_GLASS, tr("rpc_search")),
@@ -159,7 +163,7 @@ def _render_icon_rail(ctrl: GuiController, pal: ThemePalette, width: float) -> N
             _rail_icon_btn(icon, sec_id, tooltip, active, pal, width, lambda s=sec_id: ctrl.select_section(s))
 
         # Bottom pinned actions placed cleanly above window edge (never overflows)
-        bottom_block_h = 3 * 40.0 + 30.0
+        bottom_block_h = 4 * 44.0 + 16.0
         target_y = max(imgui.get_cursor_pos_y() + 8.0, win_h - bottom_block_h)
         imgui.set_cursor_pos_y(target_y)
 
@@ -167,12 +171,15 @@ def _render_icon_rail(ctrl: GuiController, pal: ThemePalette, width: float) -> N
         mode_tip = tr("menu_mode_anime") if ctrl.anime_mode else tr("menu_mode_normal")
         _rail_icon_btn(mode_icon, "rail-mode", mode_tip, ctrl.anime_mode, pal, width, ctrl.toggle_anime_mode)
 
+        _rail_icon_btn(fa.ICON_FA_FILE_LINES, "rail-logs", tr("logs_title"), ctrl.logs.open, pal, width, ctrl.open_logs)
+
         has_live_dl = bool(dl_tracker.filename) and dl_tracker.state not in ("", "finished", "broken", "stopped")
         dl_active = ctrl.downloads_open or ctrl.dl_modal.open or has_live_dl
         dl_tip = tr("downloads_title") + (f" ({dl_tracker.percent}%)" if has_live_dl else "")
         _rail_icon_btn(fa.ICON_FA_DOWNLOAD, "rail-dl", dl_tip, dl_active, pal, width, lambda: setattr(ctrl, "downloads_open", True))
 
         _rail_icon_btn(fa.ICON_FA_GEAR, "rail-set", tr("settings_title"), ctrl.settings_draft.open, pal, width, ctrl.open_settings)
+        imgui.pop_style_var()
     imgui.end_child()
     imgui.pop_style_color()
 
@@ -209,7 +216,6 @@ def _rail_icon_btn(
 
     if clicked:
         on_click()
-    imgui.dummy(imgui.ImVec2(0.0, 2.0))
 
 
 # ------------------------------------------------------------------
@@ -1617,6 +1623,114 @@ def _render_downloads_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontP
     imgui.pop_style_var(3)
     imgui.pop_style_color(2)
 
+    imgui.end_popup()
+
+
+def _log_line_color(line: str, pal: ThemePalette) -> tuple[float, float, float, float]:
+    low = line.lower()
+    if any(t in low for t in ("error", "traceback", "exception", "failed", "błąd", "<3>", "<4>")):
+        return pal.red
+    if "warn" in low or "deprecated" in low:
+        return pal.gold
+    if any(t in low for t in ("[torrentio", "[seadex", "[sources", "ok (", "cloudflare")):
+        return pal.green
+    return pal.text
+
+
+def _render_logs_modal(ctrl: GuiController, pal: ThemePalette, fonts: FontPack) -> None:
+    lg = ctrl.logs
+    _center_next_modal(920.0, 600.0)
+    opened, p_open = imgui.begin_popup_modal("##logs_modal", lg.open, _MODAL_STATIC_FLAGS)
+    if not opened:
+        return
+    if not p_open or imgui.is_key_pressed(imgui.Key.escape):
+        lg.open = False
+        imgui.close_current_popup()
+        imgui.end_popup()
+        return
+
+    if _modal_header(tr("logs_title"), fa.ICON_FA_FILE_LINES, pal, fonts, "logs"):
+        lg.open = False
+        imgui.close_current_popup()
+        imgui.end_popup()
+        return
+
+    filtered = ctrl.get_filtered_logs()
+    p_sm = push_font_sized(fonts.small, fonts.size_small)
+    sub = _fit_text(f"{lg.log_path}  ({len(filtered)} / {len(lg.lines)})", imgui.get_content_region_avail().x - 8.0)
+    imgui.text_colored(vec4(pal.text_muted), sub)
+    pop_font_if(p_sm)
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
+
+    # Filter input + flow-wrapped action pills
+    bar_right = imgui.get_window_pos().x + imgui.get_window_width() - imgui.get_style().window_padding.x
+    imgui.push_style_color(imgui.Col_.frame_bg, vec4(pal.surface))
+    imgui.push_style_color(imgui.Col_.border, vec4(pal.border))
+    imgui.push_style_var(imgui.StyleVar_.frame_rounding, 14.0)
+    imgui.push_style_var(imgui.StyleVar_.frame_border_size, 1.0)
+    imgui.push_style_var(imgui.StyleVar_.frame_padding, imgui.ImVec2(12.0, 6.0))
+    imgui.set_next_item_width(min(185.0, max(130.0, imgui.get_content_region_avail().x * 0.21)))
+    _, new_f = imgui.input_text_with_hint("##logs_filter_inp", f"{fa.ICON_FA_MAGNIFYING_GLASS}  {tr('logs_filter_ph')}", lg.filter_text)
+    lg.filter_text = new_f
+
+    def _log_pill(lbl: str, active: bool = False) -> bool:
+        bw = imgui.calc_text_size(lbl).x + 26.0
+        if (imgui.get_item_rect_max().x + 6.0 + bw) <= bar_right:
+            imgui.same_line(spacing=6.0)
+        if active:
+            begin_primary_button_style(pal)
+        clicked = imgui.button(lbl)
+        if active:
+            end_primary_button_style()
+        return clicked
+
+    if _log_pill(tr("bind_all"), not lg.only_errors):
+        lg.only_errors = False
+    if _log_pill(tr("logs_only_errors"), lg.only_errors):
+        lg.only_errors = True
+    if _log_pill(f"{fa.ICON_FA_BUG}  {tr('logs_verbose')}", lg.verbose_fflog):
+        ctrl.toggle_verbose_logs()
+    if _log_pill(f"{fa.ICON_FA_ARROWS_DOWN_TO_LINE}  {tr('logs_auto_scroll')}", lg.auto_scroll):
+        lg.auto_scroll = not lg.auto_scroll
+        if lg.auto_scroll:
+            lg.scroll_to_bottom = True
+    if _log_pill(f"{fa.ICON_FA_ROTATE}  {tr('bind_refresh')}"):
+        ctrl.refresh_logs(scroll_bottom=True)
+    if _log_pill(f"{fa.ICON_FA_COPY}  {tr('logs_copy')}"):
+        imgui.set_clipboard_text("\n".join(filtered))
+        ctrl.notify(tr("logs_copied"), severity="success")
+    if _log_pill(f"{fa.ICON_FA_TRASH}  {tr('logs_clear')}"):
+        ctrl.clear_logs()
+
+    imgui.pop_style_var(3)
+    imgui.pop_style_color(2)
+    imgui.dummy(imgui.ImVec2(0.0, 4.0))
+    imgui.separator()
+    imgui.dummy(imgui.ImVec2(0.0, 6.0))
+
+    panel_flags = imgui.ChildFlags_.borders | imgui.ChildFlags_.always_use_window_padding
+    imgui.push_style_color(imgui.Col_.child_bg, vec4(pal.card))
+    imgui.push_style_color(imgui.Col_.border, vec4(pal.border))
+    imgui.push_style_var(imgui.StyleVar_.child_rounding, 10.0)
+    imgui.push_style_var(imgui.StyleVar_.child_border_size, 1.0)
+    imgui.push_style_var(imgui.StyleVar_.window_padding, imgui.ImVec2(12.0, 12.0))
+    if imgui.begin_child("##logs_card", imgui.ImVec2(0.0, 0.0), panel_flags):
+        if not filtered:
+            _render_centered_message(tr("logs_empty"), pal, fonts)
+        else:
+            p_sm = push_font_sized(fonts.small, fonts.size_small)
+            imgui.push_text_wrap_pos(0.0)
+            for ln in filtered:
+                if ln:
+                    imgui.text_colored(vec4(_log_line_color(ln, pal)), ln)
+            imgui.pop_text_wrap_pos()
+            pop_font_if(p_sm)
+            if lg.scroll_to_bottom:
+                imgui.set_scroll_here_y(1.0)
+                lg.scroll_to_bottom = False
+    imgui.end_child()
+    imgui.pop_style_var(3)
+    imgui.pop_style_color(2)
     imgui.end_popup()
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
@@ -155,6 +156,19 @@ class SettingsDraft:
 
 
 @dataclass
+class LogsState:
+    open: bool = False
+    log_path: str = ""
+    lines: list[str] = field(default_factory=list)
+    filter_text: str = ""
+    only_errors: bool = False
+    auto_scroll: bool = True
+    scroll_to_bottom: bool = False
+    last_refresh: float = 0.0
+    verbose_fflog: bool = False
+
+
+@dataclass
 class ConfirmModalState:
     open: bool = False
     title: str = ""
@@ -220,6 +234,7 @@ class GuiController:
         self.stream = StreamState()
         self.dl_modal = DownloadModalState()
         self.downloads_open = False
+        self.logs = LogsState()
         self.settings_draft = SettingsDraft()
         self.confirm = ConfirmModalState()
         self.alert_message = ""
@@ -246,6 +261,8 @@ class GuiController:
         now = time.time()
         if self.toasts:
             self.toasts = [t for t in self.toasts if t.expires_at > now]
+        if self.logs.open and (now - self.logs.last_refresh) >= 1.2:
+            self.refresh_logs()
 
     @property
     def has_active_work(self) -> bool:
@@ -1761,6 +1778,76 @@ class GuiController:
             self.post(_next)
 
         Thread(target=_worker, daemon=True, name="GuiDownload").start()
+
+    # ------------------------------------------------------------------
+    # Logs Viewer
+    # ------------------------------------------------------------------
+
+    def _resolve_log_path(self) -> str:
+        env_p = os.environ.get("FF_LOG_PATH", "").strip()
+        if env_p:
+            return env_p
+        try:
+            from tui.environment import log_path
+
+            return str(log_path)
+        except Exception:
+            return ""
+
+    def open_logs(self) -> None:
+        self.logs.open = True
+        self.logs.verbose_fflog = settings.getString("dev.fflog") == "true"
+        self.refresh_logs(scroll_bottom=True)
+
+    def refresh_logs(self, scroll_bottom: bool = False) -> None:
+        path = self._resolve_log_path()
+        self.logs.log_path = path
+        self.logs.last_refresh = time.time()
+        prev_count = len(self.logs.lines)
+        lines: list[str] = []
+        if path and os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    lines = [ln.rstrip("\r\n") for ln in deque(fh, maxlen=800)]
+            except Exception as exc:
+                lines = [f"[Error reading log file: {exc}]"]
+        self.logs.lines = lines
+        if scroll_bottom or (self.logs.auto_scroll and len(lines) != prev_count):
+            self.logs.scroll_to_bottom = True
+
+    def get_filtered_logs(self) -> list[str]:
+        out = self.logs.lines
+        if self.logs.only_errors:
+            err_toks = ("error", "warn", "traceback", "exception", "failed", "błąd", "<3>", "<4>")
+            out = [ln for ln in out if any(tok in ln.lower() for tok in err_toks)]
+        q = self.logs.filter_text.strip().lower()
+        if q:
+            out = [ln for ln in out if q in ln.lower()]
+        return out
+
+    def toggle_verbose_logs(self) -> None:
+        new_val = not self.logs.verbose_fflog
+        self.logs.verbose_fflog = new_val
+        settings.set("dev.fflog", "true" if new_val else "false")
+        try:
+            from lib.ff.log_utils import LOG_OPTS
+
+            LOG_OPTS.show_fflog = new_val
+        except Exception:
+            pass
+
+    def clear_logs(self) -> None:
+        path = self.logs.log_path or self._resolve_log_path()
+        if path and os.path.exists(path):
+            try:
+                with open(path, "w", encoding="utf-8"):
+                    pass
+            except Exception as exc:
+                self.notify(str(exc), severity="error")
+                return
+        self.logs.lines = []
+        self.logs.last_refresh = time.time()
+        self.notify(tr("logs_cleared"), severity="info")
 
     # ------------------------------------------------------------------
     # Settings
