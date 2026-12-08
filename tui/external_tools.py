@@ -33,6 +33,8 @@ def find_tool(name: str) -> str | None:
         Path("C:/Tools/mpv"),
         Path("C:/Program Files/mpv"),
         Path("C:/Program Files/MPV.NET"),
+        Path("C:/Program Files/qBittorrent"),
+        Path("C:/Program Files (x86)/qBittorrent"),
     ])
 
     for root in roots:

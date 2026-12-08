@@ -49,7 +49,7 @@ def check_installation() -> dict:
         "profile": str(PROFILE_DIR),
         "tools": {
             name: bool(find_tool(name))
-            for name in ("mpv", "ffmpeg", "ffprobe", "yt-dlp")
+            for name in ("mpv", "ffmpeg", "ffprobe", "yt-dlp", "qbittorrent")
         },
         "errors": failures,
     }

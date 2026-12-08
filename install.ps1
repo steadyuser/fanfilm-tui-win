@@ -2,10 +2,11 @@
 .SYNOPSIS
     Single-file Windows installer for FanFilm TUI.
 .DESCRIPTION
-    Installs uv, Python 3.12+, ffmpeg, ffprobe, mpv, creates the .venv virtual
-    environment with all required Python dependencies (including yt-dlp,
-    pypresence, and anyascii), creates a global `fanfilm-tui` command on PATH,
-    creates a Start Menu shortcut, and verifies the installation.
+    Installs uv, Python 3.12+, ffmpeg, ffprobe, mpv, qBittorrent (run headless
+    without GUI by fanfilm-tui), creates the .venv virtual environment with all
+    required Python dependencies (including yt-dlp, pypresence, and anyascii),
+    creates a global `fanfilm-tui` command on PATH, creates a Start Menu
+    shortcut, and verifies the installation.
 .PARAMETER InstallDir
     Target directory when cloning/downloading FanFilm TUI outside an existing
     repository checkout. Defaults to %LOCALAPPDATA%\Programs\fanfilm-tui.
@@ -13,8 +14,10 @@
     Git repository URL used when installing outside a local checkout.
 .PARAMETER Branch
     Git branch or archive ref to download when installing outside a local checkout.
+.PARAMETER SkipQBittorrent
+    Skip installing qBittorrent (installed by default for headless torrent streaming).
 .PARAMETER WithQBittorrent
-    Also install qBittorrent via winget (optional, for torrent streaming).
+    Deprecated alias (qBittorrent is now installed by default).
 .PARAMETER NoShortcut
     Skip creating the Start Menu shortcut.
 .PARAMETER SkipCheck
@@ -25,6 +28,7 @@ param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\fanfilm-tui"),
     [string]$RepoUrl = "https://github.com/steadyuser/fanfilm-tui-win.git",
     [string]$Branch = "master",
+    [switch]$SkipQBittorrent,
     [switch]$WithQBittorrent,
     [switch]$NoShortcut,
     [switch]$SkipCheck
@@ -146,15 +150,20 @@ function Find-ToolExecutable {
         "C:\Tools\mpv",
         "C:\Program Files\mpv",
         "C:\Program Files\MPV.NET",
-        "C:\Program Files\qBittorrent"
+        "C:\Program Files\qBittorrent",
+        "C:\Program Files (x86)\qBittorrent",
+        (Join-Path $env:LOCALAPPDATA "Programs\qBittorrent")
     )
 
     $exeNames = @()
+    $exeNamesLower = @()
     foreach ($candidate in $candidates) {
         if ($candidate.EndsWith(".exe") -or $candidate.EndsWith(".com")) {
             $exeNames += $candidate
+            $exeNamesLower += $candidate.ToLowerInvariant()
         } else {
             $exeNames += "$candidate.exe"
+            $exeNamesLower += "$candidate.exe".ToLowerInvariant()
         }
     }
 
@@ -168,7 +177,9 @@ function Find-ToolExecutable {
                 return $direct
             }
         }
-        $found = Get-ChildItem -LiteralPath $root -Recurse -File -Include $exeNames -ErrorAction SilentlyContinue | Select-Object -First 1
+        $found = Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $exeNamesLower -contains $_.Name.ToLowerInvariant() } |
+            Select-Object -First 1
         if ($found) {
             return $found.FullName
         }
@@ -371,16 +382,22 @@ function Ensure-Mpv {
 }
 
 function Ensure-QBittorrent {
-    Write-Step "Checking qBittorrent (optional torrent engine)"
-    $qbExe = Find-ToolExecutable -Name "qbittorrent"
+    Write-Step "Checking qBittorrent (headless torrent engine)"
+    $qbExe = Find-ToolExecutable -Name "qbittorrent" -ExtraNames @("qbittorrent-nox")
     if (-not $qbExe) {
         $null = Invoke-WingetInstall -PackageId "qBittorrent.qBittorrent" -Label "qBittorrent"
-        $qbExe = Find-ToolExecutable -Name "qbittorrent"
+        $qbExe = Find-ToolExecutable -Name "qbittorrent" -ExtraNames @("qbittorrent-nox")
+    }
+    if (-not $qbExe -and (Test-HasCommand "scoop")) {
+        Write-Host "  Installing qbittorrent via scoop..." -ForegroundColor Gray
+        & scoop install qbittorrent
+        Refresh-SessionPath
+        $qbExe = Find-ToolExecutable -Name "qbittorrent" -ExtraNames @("qbittorrent-nox")
     }
     if ($qbExe) {
-        Write-Ok "qBittorrent found: $qbExe"
+        Write-Ok "qBittorrent found (will run headless/no-GUI): $qbExe"
     } else {
-        Write-Warn "qBittorrent was not installed automatically. You can install it later from https://www.qbittorrent.org/."
+        Write-Warn "qBittorrent was not installed automatically. Install it from https://www.qbittorrent.org/ if you want torrent streaming."
     }
 }
 
@@ -607,14 +624,14 @@ function Verify-Installation {
     Write-Host ("  Providers:  {0}" -f $report.providers)
     Write-Host ("  Resolvers:  {0}" -f $report.resolvers)
     Write-Host ("  Profile:    {0}" -f $report.profile)
-    Write-Host ("  Tools:      mpv={0}, ffmpeg={1}, ffprobe={2}, yt-dlp={3}" -f `
-        $report.tools.mpv, $report.tools.ffmpeg, $report.tools.ffprobe, $report.tools.'yt-dlp')
+    Write-Host ("  Tools:      mpv={0}, ffmpeg={1}, ffprobe={2}, yt-dlp={3}, qbittorrent={4}" -f `
+        $report.tools.mpv, $report.tools.ffmpeg, $report.tools.ffprobe, $report.tools.'yt-dlp', $report.tools.qbittorrent)
 
     if (-not $report.ok -or $exitCode -ne 0) {
         throw "fanfilm-tui --check reported errors: $($report.errors -join '; ')"
     }
     if (-not ($report.tools.mpv -and $report.tools.ffmpeg -and $report.tools.ffprobe -and $report.tools.'yt-dlp')) {
-        Write-Warn "One or more tools were not detected on PATH yet. Open a new terminal and run 'fanfilm-tui --check'."
+        Write-Warn "One or more required tools were not detected on PATH yet. Open a new terminal and run 'fanfilm-tui --check'."
     } else {
         Write-Ok "All checks passed!"
     }
@@ -628,7 +645,7 @@ $uvExe = Ensure-Uv
 Ensure-Python312 -UvExe $uvExe
 Ensure-Ffmpeg
 Ensure-Mpv
-if ($WithQBittorrent) {
+if (-not $SkipQBittorrent) {
     Ensure-QBittorrent
 }
 $appDir = Resolve-AppDirectory
@@ -643,6 +660,4 @@ Write-Host ""
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host "  Run: fanfilm-tui" -ForegroundColor White
 Write-Host "  (If 'fanfilm-tui' is not recognized in an already-open terminal, open a new terminal or run: `"$cmdPath`")" -ForegroundColor Gray
-if (-not $WithQBittorrent) {
-    Write-Host "  Optional: re-run with -WithQBittorrent if you want qBittorrent for torrent playback." -ForegroundColor Gray
-}
+Write-Host "  Note: qBittorrent starts automatically in headless (no-GUI) mode when streaming torrents." -ForegroundColor Gray

@@ -1,7 +1,15 @@
-import requests
-import urllib.parse
+import atexit
+import base64
+import hashlib
 import os
+from pathlib import Path
+import socket
+import subprocess
+import threading
 import time
+import urllib.parse
+
+import requests
 
 class QBittorrentClient:
     def __init__(self, url="http://localhost:8080", username="admin", password=""):
@@ -27,8 +35,8 @@ class QBittorrentClient:
                 data={"username": self.username, "password": self.password},
                 timeout=5
             )
-            # qBittorrent API returns 200 and 'Ok.' text on success
-            if resp.status_code == 200 and "Ok" in resp.text:
+            # qBittorrent API returns 200 and 'Ok.' (or 204 when LocalHostAuth is disabled)
+            if resp.status_code == 204 or (resp.status_code == 200 and "Ok" in resp.text):
                 return True
             elif resp.status_code == 403 and "banned" in resp.text:
                 self.last_error = "IP_BANNED"
@@ -258,3 +266,309 @@ class QBittorrentClient:
         except Exception as e:
             print(f"[qBittorrent] Error applying seeding limits: {e}")
             return False
+
+
+def _qb_pbkdf2_hash(password: str) -> str:
+    salt = os.urandom(16)
+    dk = hashlib.pbkdf2_hmac("sha512", password.encode("utf-8"), salt, 100000, dklen=64)
+    return f"@ByteArray({base64.b64encode(salt).decode('ascii')}:{base64.b64encode(dk).decode('ascii')})"
+
+
+def _is_local_url(url: str) -> bool:
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+    except Exception:
+        return False
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
+def _port_is_free(port: int, host: str = "127.0.0.1") -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.2)
+        return s.connect_ex((host, port)) != 0
+
+
+def _pick_free_port(preferred_port: int | None = None) -> int:
+    if preferred_port and 1024 <= preferred_port <= 65535 and _port_is_free(preferred_port):
+        return preferred_port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _write_headless_ini(ini_path: Path, port: int, download_dir: str | None = None) -> None:
+    ini_path.parent.mkdir(parents=True, exist_ok=True)
+    pw_hash = _qb_pbkdf2_hash("fanfilm-headless")
+    lines = [
+        "[LegalNotice]",
+        "Accepted=true",
+        "",
+        "[Preferences]",
+        "General\\Locale=en",
+        "General\\Systray=false",
+        "General\\ShowSplashScreen=false",
+        "General\\StartMinimized=true",
+        "General\\MinimizeToTray=false",
+        "General\\CloseToTray=false",
+        "WebUI\\Enabled=true",
+        "WebUI\\Address=127.0.0.1",
+        f"WebUI\\Port={port}",
+        "WebUI\\Username=admin",
+        f'WebUI\\Password_PBKDF2="{pw_hash}"',
+        "WebUI\\LocalHostAuth=false",
+    ]
+    if download_dir:
+        safe_path = Path(download_dir).resolve().as_posix()
+        lines.append(f"Downloads\\SavePath={safe_path}")
+    ini_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _setup_windows_job_and_desktop(desk_name: str):
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+
+    user32.CreateDesktopW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    ]
+    user32.CreateDesktopW.restype = wintypes.HANDLE
+    user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+    user32.CloseDesktop.restype = wintypes.BOOL
+
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("ReadOperationCount", ctypes.c_uint64),
+            ("WriteOperationCount", ctypes.c_uint64),
+            ("OtherOperationCount", ctypes.c_uint64),
+            ("ReadTransferCount", ctypes.c_uint64),
+            ("WriteTransferCount", ctypes.c_uint64),
+            ("OtherTransferCount", ctypes.c_uint64),
+        ]
+
+    class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+            ("IoInfo", IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    hdesk = user32.CreateDesktopW(desk_name, None, None, 0, 0x10000000, None)
+    hjob = kernel32.CreateJobObjectW(None, None)
+    if hjob:
+        info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        kernel32.SetInformationJobObject(hjob, 9, ctypes.byref(info), ctypes.sizeof(info))
+    return user32, kernel32, hdesk, hjob
+
+
+class HeadlessQBittorrentManager:
+    """Manage an isolated, no-GUI local qBittorrent process for streaming."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen | None = None
+        self._url: str | None = None
+        self._hdesk = None
+        self._hjob = None
+        self._user32 = None
+        self._kernel32 = None
+
+    def _is_alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def start(self, preferred_port: int | None = None, download_dir: str | None = None) -> str | None:
+        with self._lock:
+            if self._is_alive() and self._url:
+                return self._url
+
+            self._cleanup_handles()
+
+            from tui.environment import PROFILE_DIR
+            from tui.external_tools import find_tool
+
+            exe = find_tool("qbittorrent-nox") or find_tool("qbittorrent")
+            if not exe:
+                return None
+
+            port = _pick_free_port(preferred_port)
+            qb_profile = Path(PROFILE_DIR) / "qbittorrent"
+            ini_path = qb_profile / "qBittorrent" / "config" / "qBittorrent.ini"
+            _write_headless_ini(ini_path, port=port, download_dir=download_dir)
+
+            cmd = [exe, f"--profile={qb_profile}", "--no-splash", f"--webui-port={port}"]
+            url = f"http://127.0.0.1:{port}"
+
+            if os.name == "nt":
+                desk_name = f"FanFilmQB_{os.getpid()}"
+                user32, kernel32, hdesk, hjob = _setup_windows_job_and_desktop(desk_name)
+                self._user32 = user32
+                self._kernel32 = kernel32
+                self._hdesk = hdesk
+                self._hjob = hjob
+
+                si = subprocess.STARTUPINFO()
+                if hdesk:
+                    si.lpDesktop = desk_name
+                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                si.wShowWindow = 0  # SW_HIDE
+
+                self._proc = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    startupinfo=si,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+                if hjob:
+                    kernel32.AssignProcessToJobObject(hjob, int(self._proc._handle))
+            else:
+                env = os.environ.copy()
+                if not Path(exe).name.endswith("-nox"):
+                    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+                self._proc = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                )
+
+            deadline = time.monotonic() + 12.0
+            while time.monotonic() < deadline:
+                if self._proc.poll() is not None:
+                    break
+                try:
+                    resp = requests.get(f"{url}/api/v2/app/webapiVersion", timeout=0.5)
+                    if resp.status_code == 200:
+                        self._url = url
+                        return url
+                except Exception:
+                    pass
+                time.sleep(0.2)
+
+            self.stop()
+            return None
+
+    def _cleanup_handles(self) -> None:
+        if self._hjob and self._kernel32:
+            try:
+                self._kernel32.CloseHandle(self._hjob)
+            except Exception:
+                pass
+            self._hjob = None
+        if self._hdesk and self._user32:
+            try:
+                self._user32.CloseDesktop(self._hdesk)
+            except Exception:
+                pass
+            self._hdesk = None
+
+    def stop(self) -> None:
+        with self._lock:
+            proc = self._proc
+            url = self._url
+            self._proc = None
+            self._url = None
+
+        if url and proc and proc.poll() is None:
+            try:
+                requests.post(f"{url}/api/v2/app/shutdown", timeout=2)
+                proc.wait(timeout=3)
+            except Exception:
+                pass
+
+        if proc and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+        self._cleanup_handles()
+
+
+headless_qbittorrent = HeadlessQBittorrentManager()
+atexit.register(headless_qbittorrent.stop)
+
+
+def stop_headless_qbittorrent() -> None:
+    headless_qbittorrent.stop()
+
+
+def ensure_qbittorrent_client(
+    url: str = "http://localhost:8080",
+    username: str = "admin",
+    password: str = "",
+    download_dir: str | None = None,
+) -> QBittorrentClient:
+    """Return a client connected to an existing WebUI or a managed no-GUI instance."""
+    parsed = urllib.parse.urlparse(url)
+    is_local = _is_local_url(url)
+    local_port = parsed.port or (443 if parsed.scheme == "https" else 8080)
+
+    if is_local and _port_is_free(local_port):
+        managed_url = headless_qbittorrent.start(
+            preferred_port=local_port,
+            download_dir=download_dir,
+        )
+        if managed_url:
+            managed_client = QBittorrentClient(managed_url, "admin", "fanfilm-headless")
+            if managed_client.login():
+                return managed_client
+
+    client = QBittorrentClient(url, username, password)
+    if client.login():
+        return client
+
+    if client.last_error not in ("WRONG_CREDENTIALS", "IP_BANNED") and is_local:
+        managed_url = headless_qbittorrent.start(
+            preferred_port=local_port,
+            download_dir=download_dir,
+        )
+        if managed_url:
+            managed_client = QBittorrentClient(managed_url, "admin", "fanfilm-headless")
+            if managed_client.login():
+                return managed_client
+
+    return client

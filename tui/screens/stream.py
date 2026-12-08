@@ -98,21 +98,22 @@ class StreamScreen(Screen):
                     self.app.call_from_thread(run_webtorrent)
                     return
                 else:
-                    # qBittorrent engine
-                    self.app.call_from_thread(self.update_status, "Łączenie z qBittorrent...")
-                    from tui.qbittorrent import QBittorrentClient
+                    # qBittorrent engine (auto-starts headless no-GUI instance if needed)
+                    self.app.call_from_thread(self.update_status, "Łączenie z qBittorrent (tryb bez GUI)...")
+                    from tui.qbittorrent import ensure_qbittorrent_client
                     url = settings.getString("qbittorrent.url") or "http://localhost:8080"
                     username = settings.getString("qbittorrent.username")
                     password = settings.getString("qbittorrent.password")
-                    
-                    client = QBittorrentClient(url, username, password)
+                    download_dir = settings.getString("movie.download.path")
+
+                    client = ensure_qbittorrent_client(url, username, password, download_dir=download_dir)
                     if not client.login():
                         if getattr(client, "last_error", None) == "IP_BANNED":
                             msg = "Błąd: Twój adres IP został zbanowany w qBittorrent (zbyt wiele nieudanych logowań). Zrestartuj go, aby odblokować IP."
                         elif getattr(client, "last_error", None) == "WRONG_CREDENTIALS":
                             msg = "Błąd: Błędne hasło lub użytkownik w qBittorrent WebUI. Sprawdź Ustawienia."
                         else:
-                            msg = "Błąd: Nie można zalogować się do qBittorrent WebUI. Sprawdź konfigurację."
+                            msg = "Błąd: Nie można uruchomić lub połączyć się z qBittorrent WebUI. Sprawdź instalację/Ustawienia."
                         self.app.call_from_thread(self.notify, msg, severity="error")
                         self.app.call_from_thread(self.app.pop_screen)
                         return

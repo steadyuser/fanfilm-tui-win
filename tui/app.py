@@ -306,6 +306,11 @@ class FanFilmApp(App):
             self.cf_server.stop()
         if hasattr(self, 'discord_rpc') and self.discord_rpc:
             self.discord_rpc.shutdown()
+        try:
+            from tui.qbittorrent import stop_headless_qbittorrent
+            stop_headless_qbittorrent()
+        except Exception:
+            pass
 
     def action_command_palette(self) -> None:
         if self.use_command_palette and not CommandPalette.is_open(self):

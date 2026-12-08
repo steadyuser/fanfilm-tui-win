@@ -10,7 +10,7 @@ Run in PowerShell:
 irm https://raw.githubusercontent.com/steadyuser/fanfilm-tui-win/master/install.ps1 | iex
 ```
 
-This single script installs `uv`, Python 3.12+, `mpv`, `ffmpeg`/`ffprobe`, and `yt-dlp`, sets up `.venv`, adds `fanfilm-tui` to your `PATH`, and creates a Start Menu shortcut.
+This single script installs `uv`, Python 3.12+, `mpv`, `ffmpeg`/`ffprobe`, `yt-dlp`, and `qBittorrent` (preinstalled & auto-started headless with no GUI), sets up `.venv`, adds `fanfilm-tui` to `PATH`, and creates a Start Menu shortcut.
 
 <details>
 <summary>Installer options &amp; local install</summary>
@@ -21,7 +21,7 @@ cd fanfilm-tui-win
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Flags: `-WithQBittorrent` (install qBittorrent), `-InstallDir <path>`, `-Branch <name>`, `-NoShortcut`, `-SkipCheck`.
+Flags: `-SkipQBittorrent`, `-InstallDir <path>`, `-Branch <name>`, `-NoShortcut`, `-SkipCheck`.
 
 </details>
 
@@ -44,7 +44,8 @@ fanfilm-tui
 - **Extras** — Discord Rich Presence, local download manager (`ffmpeg`/`ffprobe`), qBittorrent WebUI / WebTorrent CLI torrent streaming, and a loopback HTTP bridge (`127.0.0.1:8663`) for Tampermonkey Cloudflare cookies.
 
 ### vs `4zjata/fanfilm-tui`
-- **One-file Windows installer** ([`install.ps1`](install.ps1)) handling `uv`, Python 3.12+, `mpv`, `ffmpeg`/`ffprobe`, and `PATH`/Start Menu setup.
+- **One-file Windows installer** ([`install.ps1`](install.ps1)) preinstalling `uv`, Python 3.12+, `mpv`, `ffmpeg`/`ffprobe`, and `qBittorrent`, plus `PATH` and Start Menu setup.
+- **Headless qBittorrent (no GUI)** — auto-launches an isolated `qBittorrent` instance on a hidden Windows desktop (or `qbittorrent-nox`/offscreen on POSIX) with WebUI preconfigured and stops it on exit.
 - **Packaged & build-ready** — added `pyproject.toml`, `uv.lock`, `MANIFEST.in`, wheel-safe resource paths, isolated profile handling (`--profile` / `%LOCALAPPDATA%\fanfilm`), and the `fanfilm-tui` CLI (`--version`, `--check`, `--profile`).
 - **Windows runtime fixes** — named pipe IPC (`\\.\pipe\fanfilm_mpv_<pid>`) for live `mpv` progress tracking and automatic detection of WinGet/Scoop/`Program Files` binaries.
 
