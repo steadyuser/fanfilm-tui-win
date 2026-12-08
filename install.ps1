@@ -205,7 +205,7 @@ function Invoke-WingetInstall {
         "--disable-interactivity"
     )
     try {
-        & winget @args
+        & winget @args | Out-Host
         Refresh-SessionPath
         return $true
     } catch {
@@ -236,7 +236,7 @@ function Ensure-Uv {
     }
     if (-not $uvExe) {
         Write-Host "  Installing uv via official PowerShell installer..." -ForegroundColor Gray
-        Invoke-RestMethod -Uri "https://astral.sh/uv/install.ps1" -UseBasicParsing | Invoke-Expression
+        Invoke-RestMethod -Uri "https://astral.sh/uv/install.ps1" -UseBasicParsing | Invoke-Expression | Out-Host
         Refresh-SessionPath
         Add-UserPath (Join-Path $env:USERPROFILE ".local\bin")
         $uvExe = Find-ToolExecutable -Name "uv"
@@ -260,7 +260,7 @@ function Ensure-Python312 {
     }
     if (-not $found) {
         Write-Host "  Installing Python 3.12 via uv..." -ForegroundColor Gray
-        & $UvExe python install 3.12
+        & $UvExe python install 3.12 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "uv failed to install Python 3.12."
         }
@@ -282,7 +282,7 @@ function Ensure-Ffmpeg {
 
     if (-not ($ffmpegExe -and $ffprobeExe) -and (Test-HasCommand "scoop")) {
         Write-Host "  Installing ffmpeg via scoop..." -ForegroundColor Gray
-        & scoop install ffmpeg
+        & scoop install ffmpeg | Out-Host
         Refresh-SessionPath
         $ffmpegExe = Find-ToolExecutable -Name "ffmpeg"
         $ffprobeExe = Find-ToolExecutable -Name "ffprobe"
@@ -341,7 +341,7 @@ function Ensure-Mpv {
 
     if (-not $mpvExe -and (Test-HasCommand "scoop")) {
         Write-Host "  Installing mpv via scoop..." -ForegroundColor Gray
-        & scoop install mpv
+        & scoop install mpv | Out-Host
         Refresh-SessionPath
         $mpvExe = Find-ToolExecutable -Name "mpv" -ExtraNames @("mpv.exe", "mpv.com")
     }
@@ -390,7 +390,7 @@ function Ensure-QBittorrent {
     }
     if (-not $qbExe -and (Test-HasCommand "scoop")) {
         Write-Host "  Installing qbittorrent via scoop..." -ForegroundColor Gray
-        & scoop install qbittorrent
+        & scoop install qbittorrent | Out-Host
         Refresh-SessionPath
         $qbExe = Find-ToolExecutable -Name "qbittorrent" -ExtraNames @("qbittorrent-nox")
     }
@@ -432,7 +432,7 @@ function Resolve-AppDirectory {
         if ($hasGit -and (Test-Path -LiteralPath (Join-Path $target ".git") -PathType Container)) {
             Write-Host "  Checking for git updates..." -ForegroundColor Gray
             try {
-                & git -C $target pull --ff-only
+                & git -C $target pull --ff-only | Out-Host
             } catch {
                 Write-Warn "Could not fast-forward git repository; continuing with existing files."
             }
@@ -447,7 +447,7 @@ function Resolve-AppDirectory {
 
     if ($hasGit) {
         Write-Host "  Cloning $RepoUrl ($Branch) into $target..." -ForegroundColor Gray
-        & git clone --branch $Branch $RepoUrl $target
+        & git clone --branch $Branch $RepoUrl $target | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "git clone failed."
         }
@@ -467,7 +467,7 @@ function Resolve-AppDirectory {
             if (Test-Path -LiteralPath $target) {
                 Remove-Item -LiteralPath $target -Recurse -Force
             }
-            Move-Item -LiteralPath $innerDir.FullName -Destination $target
+            Move-Item -LiteralPath $innerDir.FullName -Destination $target | Out-Null
         } finally {
             Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $tempExtract -Recurse -Force -ErrorAction SilentlyContinue
@@ -498,9 +498,9 @@ function Install-FanFilmEnvironment {
         Push-Location -LiteralPath $AppDir
         try {
             if (Test-Path -LiteralPath $uvLock -PathType Leaf) {
-                & $UvExe sync --frozen
+                & $UvExe sync --frozen | Out-Host
             } else {
-                & $UvExe sync
+                & $UvExe sync | Out-Host
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "uv sync failed with exit code $LASTEXITCODE."
@@ -521,7 +521,7 @@ function Install-FanFilmEnvironment {
             }
         }
         if ($needNewVenv) {
-            & $UvExe venv --python ">=3.12" --clear $venvDir
+            & $UvExe venv --python ">=3.12" --clear $venvDir | Out-Host
             if ($LASTEXITCODE -ne 0) {
                 throw "uv venv failed with exit code $LASTEXITCODE."
             }
@@ -530,7 +530,7 @@ function Install-FanFilmEnvironment {
             "textual", "rich", "pillow", "requests", "requests-cache",
             "textual-image", "pynacl", "six", "pypresence", "anyascii", "yt-dlp"
         )
-        & $UvExe pip install --python $venvPython @packages
+        & $UvExe pip install --python $venvPython @packages | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "uv pip install failed with exit code $LASTEXITCODE."
         }
