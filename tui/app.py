@@ -250,17 +250,19 @@ class FanFilmApp(App):
             lang = "Polish+English"
 
         ENGLISH_PROVIDERS = [
-            "african", "animerealms", "dahmermovies", "embed2", "filmlinks4u", 
-            "goojara", "multivid", "onlyflix", "seadex", "streamimdb", "torrentio", "torrentio_anime", "videasy", 
+            "african", "animerealms", "dahmermovies", "embed2", "filmlinks4u",
+            "goojara", "multivid", "onlyflix", "streamimdb", "videasy",
             "vidlink", "vidzee", "vixsrc", "vsembed_vidsrc", "webstreamr", "yesmovies"
         ]
         POLISH_PROVIDERS = [
-            "adapterpl", "animezone", "bajeczki24", "cda", "cdahd", "desuonline", 
-            "docchi", "dramaclub24", "dramaqueen", "ekinotv", "filman", "filmoteka", 
-            "frixysubs", "ninateka", "obejrzyj_filmy", "ogladajcc", "rapideo_nopremium_twojlimit", 
-            "shinden", "starekino", "tb7_xt7", "tvpvod", "vestroiakr", "vodpl", 
+            "adapterpl", "animezone", "bajeczki24", "cda", "cdahd", "desuonline",
+            "docchi", "dramaclub24", "dramaqueen", "ekinotv", "filman", "filmoteka",
+            "frixysubs", "ninateka", "obejrzyj_filmy", "ogladajcc", "rapideo_nopremium_twojlimit",
+            "shinden", "starekino", "tb7_xt7", "tvpvod", "vestroiakr", "vodpl",
             "wrzucaj", "youtube_channels", "zaluknijcc"
         ]
+        # Bilingual (en + pl) P2P torrent scrapers should remain available in every language mode
+        TORRENT_PROVIDERS = ["seadex", "torrentio", "torrentio_anime"]
 
         if lang == "Polish":
             for p in ENGLISH_PROVIDERS:
@@ -277,6 +279,10 @@ class FanFilmApp(App):
                 settings.set(f"provider.{p}", "true")
             for p in POLISH_PROVIDERS:
                 settings.set(f"provider.{p}", "true")
+
+        torrentio_enabled = "false" if settings.getString("torrentio.enabled") == "false" else "true"
+        for p in TORRENT_PROVIDERS:
+            settings.set(f"provider.{p}", torrentio_enabled)
 
     def on_mount(self):
         self.anime_mode = False
