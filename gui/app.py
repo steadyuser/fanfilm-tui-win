@@ -76,10 +76,11 @@ def run_gui(hidden: bool = False, max_frames: int = 0) -> None:
             | imgui.WindowFlags_.no_collapse
             | imgui.WindowFlags_.no_bring_to_front_on_focus
         )
-        if imgui.begin("##fanfilm_root", None, flags):
+        opened = imgui.begin("##fanfilm_root", None, flags)
+        imgui.pop_style_var(3)
+        if opened:
             render_main_window(ctrl, textures, pal, fonts)
         imgui.end()
-        imgui.pop_style_var(3)
 
         if max_frames > 0:
             state["frames"] = int(state["frames"] or 0) + 1
